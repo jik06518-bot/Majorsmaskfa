@@ -1,6 +1,6 @@
 # واژه‌نامهٔ فارسی ماجوراز ماسک
 
-نگاشت‌ها برای هر دو بخش دیالوگ و رابط‌اند. «مشترک» یعنی واژه از واژه‌نامه یا کاربرد پروژهٔ OotFA آمده است. معادل‌های بخش‌های دیگر پیش‌نویس Majora’s Mask هستند. املای ثابت و نیم‌فاصله را حفظ کنید. در UI فقط وقتی کوتاه‌سازی لازم است، معادل کوتاه را پس از دیدن محدودیت عرض کادر ثبت کنید.
+این واژه‌نامه برای پیام‌ها و رابط نسخهٔ اصلی آمریکا تنظیم شده است. بخش «مشترک» از واژه‌نامه و کاربرد پروژهٔ OotFA می‌آید. معادل‌های اختصاصی Majora’s Mask پیش‌نویس‌اند. شکل‌های کوتاه و بلند یک نام را با توجه به بافت به کار ببرید. برای نمونه، نام ساز به‌تنهایی «اوکارینا» است و نام خاص آن «اوکارینای زمان». در فهرست‌های چندتایی، دو طرف جدول به‌ترتیب متناظرند.
 
 ## مشترک با OotFA
 
@@ -35,6 +35,14 @@
 | Song of Time / Song of Storms | نوای زمان / نوای توفان |
 | Epona’s Song / Zelda's Lullaby | نوای اپونا / لالایی زلدا |
 | Warp / Warp Point | دورنوردی / لنگرگاه |
+| Deku Stick / Deku Nut | چوب دکو / گردوی دکو |
+| Bomb / Bombchu / Bomb Bag | بمب / بمبچو / کیسهٔ بمب |
+| Red Potion / Green Potion / Blue Potion | معجون قرمز / معجون سبز / معجون آبی |
+| Magic Beans / Magic Power | لوبیای جادویی / نیروی جادو |
+| Quiver / Mirror Shield / Small Key | تیردان / سپر آینه‌ای / کلید کوچک |
+| Kokiri Sword / Biggoron | شمشیر بیشه‌زادان / گورون کوه‌پیکر |
+| Cucco / Dodongo / Stalfos | کوکو / دودونگو / استخوان‌پیکار |
+| Kaepora Gaebora / Ocarina | کپورا گبورا / اوکارینا |
 
 ## شخصیت‌ها و گروه‌ها
 
@@ -61,6 +69,25 @@
 | Twinmold | توین‌مولد |
 | Odolwa / Goht / Gyorg | اودولوا / گوت / گیورگ |
 | Four Giants | چهار غول |
+| Goddess of Time | الههٔ زمان |
+| Bombers Secret Society of Justice | انجمن مخفی عدالت بمبرها |
+| Grasshopper | ملخ، لقب بازیکن در گفتار رومانی |
+| Darmi | دارمی، نام خودمانی دارمانی |
+| Evan / Japas / Tijo / Toto | اِوَن / جاپاس / تیجو / توتو |
+| Barten / Latte | بارتن / لاته |
+| Honey & Darling | عسلم و عزیزم |
+| Gorman Troupe | گروه نمایشی گورمن |
+| Anju’s Grandmother / Tortus | مادربزرگ آنجو / تورتوس |
+| Mutoh / Captain Viscen | موتو / سروان ویسن |
+| Sakon / Shiro / Grog | ساکون / شیرو / گروگ |
+| Pamela / Pamela’s Father | پاملا / پدر پاملا |
+| Professor Shikashi / Mamamu Yan | پروفسور شیکاشی / مامامو یان |
+| Zubora / Gabora | زوبورا / گابورا |
+| Guru-Guru / Kamaro | گوروگورو / کامارو |
+| Sharp / Flat | دیِز / بمل، نام دو برادر آهنگ‌ساز |
+| Monkey / Seahorse | میمون / اسب دریایی |
+| Garo / Gibdo / Stalchild | گارو / گیبدو / کودک استخوانی |
+| Takkuri / Gekko / Keaton | تاکوری / گِکو / کیتون |
 
 ## مکان‌ها
 
@@ -88,6 +115,22 @@
 | Beneath the Well | زیر چاه |
 | Secret Shrine | پرستشگاه پنهان |
 | The Moon | ماه |
+| East / West / North / South Clock Town | شرق / غرب / شمال / جنوب شهر ساعت |
+| Clock Town Bank / Post Office | بانک شهر ساعت / پستخانه |
+| Curiosity Shop / Bomb Shop | سمساری / بمب‌فروشی |
+| Milk Bar, Latte | شیرکدهٔ لاته |
+| Mayor’s Residence / Royal Chamber | خانهٔ شهردار / تالار شاهی |
+| Swordsman’s School / Shooting Gallery | آموزشگاه شمشیرزنی / میدان تیر |
+| Swamp Tourist Center / Woods of Mystery | مرکز گردشگری مرداب / بیشهٔ اسرار |
+| Magic Hags’ Potion Shop | معجون‌فروشی پیرزنان جادوگر |
+| Deku Kingdom / Deku Scrub Playground | قلمرو دکو / بازیگاه برگ‌پوزه‌ها |
+| Goron Village / Goron Racetrack | روستای گورون‌ها / پیست مسابقهٔ گورون‌ها |
+| Mountain Smithy / Cucco Shack | آهنگری کوهستان / آلونک کوکوها |
+| Gorman Track / Doggy Racetrack | پیست گورمن / پیست مسابقهٔ سگ‌ها |
+| Marine Research Lab / Zora Cape | آزمایشگاه پژوهش‌های دریایی / دماغهٔ زورا |
+| Oceanside Spider House / Swamp Spider House | خانهٔ عنکبوت‌های ساحل / خانهٔ عنکبوت‌های مرداب |
+| Ikana Village / Ikana Castle | روستای ایکانا / دژ ایکانا |
+| Music Box House / Sakon’s Hideout | خانهٔ جعبه‌موسیقی / مخفیگاه ساکون |
 
 ## نقاب‌ها و اشیای مأموریت
 
@@ -124,6 +167,18 @@
 | Razor Sword / Gilded Sword / Great Fairy’s Sword | شمشیر تیغی / شمشیر زراندود / شمشیر پری بانو |
 | Fire Arrow / Ice Arrow | تیر آتشین / تیر یخی |
 | Chateau Romani | شاتو رومانی |
+| Sun’s Mask / Moon’s Mask | نقاب خورشید / نقاب ماه |
+| Swamp / Mountain / Ocean Title Deed | سند زمین مرداب / کوهستان / ساحل |
+| Letter to Kafei / Special Delivery to Mama | نامه به کافئی / مرسولهٔ ویژه برای مامان |
+| Hero’s Bow / Hero’s Shield | کمان قهرمان / سپر قهرمان |
+| Big Bomb Bag / Biggest Bomb Bag | کیسهٔ بزرگ بمب / بزرگ‌ترین کیسهٔ بمب |
+| Deku Flower / Deku Pipes | گل دکو / نی‌های دکو |
+| Goron Drums / Zora Guitar | طبل‌های گورون / گیتار زورا |
+| Empty Bottle / Gold Dust / Zora Egg | بطری خالی / خاک طلا / تخم زورا |
+| Spring Water / Hot Spring Water | آب چشمه / آب چشمهٔ گرم |
+| Pictograph / Magic Mushroom | عکس / قارچ جادویی |
+| Dungeon Map / Compass | نقشهٔ سیاهچال / قطب‌نما |
+| Remains | بقایا، برای پاداش شکست سردسته نام او را هم بیاورید |
 
 ## نواها، زمان و رابط
 
@@ -142,5 +197,21 @@
 | Owl Statue / Owl Save | تندیس جغد / ذخیره نزد جغد |
 | Save / Continue / Cancel | ذخیره / ادامه / لغو |
 | Yes / No | بله / نه |
+| Carnival of Time | جشن زمان |
+| First Day / Second Day / Final Day | روز اول / روز دوم / روز آخر |
+| Hours Remain | ساعت باقی مانده، عدد پویا را در جای خود نگه دارید |
+| Goron Lullaby Intro | آغاز لالایی گورون |
+| Scarecrow’s Song | نوای مترسک |
+| Select Item Screen / Map / Quest Status | صفحهٔ انتخاب وسایل / نقشه / وضعیت مأموریت |
+| Targeting / Lock on | نشانه‌گیری / قفل کردن روی هدف |
+| Deposit / Withdraw | سپردن پول / برداشت پول |
+| Kooloo-Limpah | کولو لیمپا، ورد ثابت تینگل |
+
+## قواعد کاربرد
+
+- املای انگلیسی با آپاستروف صاف یا خمیده و صورت جمع، همان مدخل را دارد. بعد از عدد «روپی» را مفرد بنویسید.
+- `NAME` جای نام انتخابی بازیکن است. فقط وقتی خود جمله «Link» را نوشته است از «لینک» استفاده کنید. اسم بازیکن در ذخیره و تیتراژ ممکن است فرق کند.
+- برای پیام‌های دریافت، خرید و آموختن به‌ترتیب «… را گرفتی!»، «… را خریدی!» و «… را آموختی!» الگوهای مناسب‌اند. برای پیدا کردن و به دست آوردن از «… را یافتی!» و «… را به دست آوردی!» استفاده کنید.
+- اسم‌های اشخاص واقعی و شرکت‌ها در تیتراژ را با املای منبع حفظ کنید. عنوان شغل یا واحد را ترجمه کنید. حروف بزرگ در نام‌های لاتین و نشانه‌های کنترلر را عوض نکنید.
 
 برای `Koume` و `Kotake` نگاشت جداگانه طبق ترتیب نام‌ها در مرجع پیشنهاد شده است و باید در صحنهٔ نخست تعامل هر خواهر بازبینی شود. اصطلاح‌های حل‌نشده را با شناسه در فهرست بازبینی ثبت کنید. منبع اصطلاح‌های مشترک [واژه‌نامهٔ OotFA](https://github.com/Haj-amirreza/ootfa-helper/tree/cb61ded/guides/fa-localization/terminology) و کاربردهای ثبت‌شده در [مخزن ترجمهٔ OotFA](https://github.com/Haj-amirreza/ootfa-translation/tree/bad2c83) است.

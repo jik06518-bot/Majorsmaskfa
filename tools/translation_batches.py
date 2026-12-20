@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import unicodedata
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 TABLES = ("messages", "credits")
@@ -17,24 +18,39 @@ def read_json(path):
         return json.load(file)
 
 
-def split(source, output, size):
-    output.mkdir(mode=0o700, parents=True)
+def batches(source, size):
     for table in TABLES:
-        rows = [row for row in source[table] if any(isinstance(part, str) for part in row[1])]
+        rows = [row for row in source.get(table, []) if any(isinstance(part, str) for part in row[1])]
         for offset in range(0, len(rows), size):
             batch = {key: source[key] for key in ("format", "version", "language")}
             batch[table] = rows[offset:offset + size]
             name = f"{table}-{offset // size + 1:03d}.json"
-            with (output / name).open("x", encoding="utf-8") as file:
-                json.dump(batch, file, ensure_ascii=False, separators=(",", ":"))
-                file.write("\n")
+            yield name, json.dumps(batch, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def split(source, output, size):
+    output.mkdir(mode=0o700, parents=True)
+    for name, body in batches(source, size):
+        (output / name).write_text(body, encoding="utf-8")
+
+
+def pack(source, path, output):
+    if source.get("version") != "n64-us" or any(not source.get(table) for table in TABLES):
+        raise ValueError("The translator kit requires the complete US source.")
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    with ZipFile(output, "x", compression=ZIP_DEFLATED) as archive:
+        archive.write(path, "translation-source.json")
+        for guide in ("translator.fa.md", "glossary.fa.md", "voices.fa.md"):
+            archive.write(docs / guide, guide)
+        for name, body in batches(source, 40):
+            archive.writestr("batches/" + name, body)
 
 
 def check(source, paths, complete):
     expected = {
         (table, key): [part for part in parts if isinstance(part, str)]
         for table in TABLES
-        for key, parts in source[table]
+        for key, parts in source.get(table, [])
     }
     seen = set()
     for path in paths:
@@ -57,6 +73,8 @@ def check(source, paths, complete):
                 if len(original) != len(translated):
                     raise ValueError(f"{location}: expected {len(original)} text fragments, got {len(translated)}.")
                 for src, dst in zip(original, translated, strict=True):
+                    if not src.strip() and src != dst:
+                        raise ValueError(f"{location}: preserve whitespace-only fragments exactly.")
                     if Counter(BUTTON.findall(src)) != Counter(BUTTON.findall(dst)):
                         raise ValueError(f"{location}: button or icon placeholders differ from the source.")
                     if "\n" in dst or "\r" in dst or not unicodedata.is_normalized("NFC", dst):
@@ -77,6 +95,9 @@ def main():
     make.add_argument("source", type=Path)
     make.add_argument("output", type=Path)
     make.add_argument("--size", type=int, default=40)
+    kit = commands.add_parser("pack", help="Bundle both US tables, guides and batches for translation.")
+    kit.add_argument("source", type=Path)
+    kit.add_argument("output", type=Path)
     verify = commands.add_parser("check")
     verify.add_argument("source", type=Path)
     verify.add_argument("translations", nargs="+", type=Path)
@@ -86,7 +107,9 @@ def main():
         source = read_json(args.source)
         if source.get("format") != "mmfa-translation-source-v1":
             raise ValueError("Expected a translation-source.json catalog.")
-        if args.command == "split":
+        if args.command == "pack":
+            pack(source, args.source, args.output)
+        elif args.command == "split":
             if args.size < 1:
                 parser.error("--size must be positive.")
             split(source, args.output, args.size)
