@@ -18,10 +18,10 @@ sys.path.insert(0, str(exporter.MM_SOURCE / "tools"))
 from buildtools import dmadata
 
 
-def build_fixture():
+def build_fixture(padding=b"\0"):
     """Make three short synthetic DMA segments and their message tables."""
     header = struct.pack(">HBHHHH", 0x1234, 0xFF, 0xFFFF, 0, 0, 0)
-    dialogue = header + b'Open the "sample" gate.\x11\x16\x1C\0\x05\xBF\0'
+    dialogue = header + b'Open the "sample" gate.\x11\x16\x1C\0\x05\xBF' + padding
     credits = b"Sample credits\x04Test team\x02"
     code = b"".join(struct.pack(">HBxI", *entry) for entry in (
         (0x1234, 0x21, 0x08000000),
@@ -78,11 +78,26 @@ class ExtractionTest(unittest.TestCase):
                  'Open the "sample" gate.', 'NEWLINE', 'NAME', 'FADE(5)'],
             )
             exporter.write_catalogs(catalogs, root / "out", "synthetic")
+            exporter.write_translation_source(catalogs, root / "out", "synthetic")
+            compact = json.loads((root / "out" / "translation-source.json").read_text())
+            self.assertEqual(compact["messages"], [[
+                "0x1234", ['Open the "sample" gate.', ["NEWLINE"], ["NAME"], ["FADE(5)"]],
+            ]])
             exported = json.loads((root / "out" / "credits.json").read_text(encoding="utf-8"))
             self.assertEqual(exported["entries"][0]["texts_fa"], ["", ""])
             self.assertIn("[BOX_BREAK]", (root / "out" / "credits.txt").read_text(encoding="utf-8"))
             with self.assertRaises(FileExistsError):
                 exporter.write_catalogs(catalogs, root / "out", "synthetic")
+
+    def test_redux_padding_is_handled_only_in_redux_mode(self):
+        rom, config = build_fixture(b"\xff\0\xff")
+        with tempfile.TemporaryDirectory() as path:
+            segments = Path(path)
+            exporter.extract_segments(rom, config, config.dmadata_segments, segments)
+            with self.assertRaises(AssertionError):
+                exporter.decode_tables(segments, config)
+            tables = exporter.decode_tables(segments, config, redux=True)
+            self.assertEqual(tables["messages"][0]["source_tokens"][-1]["value"], "FADE(5)")
 
     def test_normalize_all_three_byte_orders_and_reject_wrong_checksum(self):
         normal = bytes.fromhex("80 37 12 40 14 67 83 21")

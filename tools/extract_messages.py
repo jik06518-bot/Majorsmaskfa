@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 PROJECT = Path(__file__).resolve().parents[1]
 MM_SOURCE = PROJECT.parent / "majora-references" / "mm"
 VERSION = "n64-us"
+REDUX = "n64-us-redux-drive"
+REDUX_MD5 = "823aa9d9fd94460cf62ecf3307ffe08b"
 ROM_SIZE = 32 * 1024 * 1024
 
 
@@ -28,16 +30,27 @@ def load_rom(path, checksum):
 
     actual = hashlib.md5(data, usedforsecurity=False).hexdigest()
     if actual != checksum:
-        raise ValueError(f"Expected Majora's Mask n64-us MD5 {checksum}; got {actual}.")
+        raise ValueError(f"Expected ROM MD5 {checksum}; got {actual}.")
     return data
 
 
-def extract_segments(rom, config, segment_names, destination):
+def extract_segments(rom, config, segment_names, destination, redux=False):
     import crunch64
     from buildtools import dmadata
 
     entries = dmadata.read_dmadata(memoryview(rom), config.dmadata_start)
-    segments = dict(zip(config.dmadata_segments, entries, strict=True))
+    names = list(config.dmadata_segments)
+    if redux:
+        # This specific Redux build has fewer DMA records. The three
+        # required records retain their original indices and VROM starts.
+        if len(entries) != 1545:
+            raise ValueError("Unexpected DMA table length for the supplied Redux build.")
+        expected = {"message_data_static": 0xAD1000, "staff_message_data_static": 0xB3B000,
+                    "code": 0xB3C000}
+        if any(entries[names.index(name)].vrom_start != start for name, start in expected.items()):
+            raise ValueError("Unexpected segment addresses in the Redux DMA table.")
+        names = names[:len(entries)]
+    segments = dict(zip(names, entries, strict=True))
     for name in segment_names:
         entry = segments[name]
         size = entry.vrom_end - entry.vrom_start
@@ -51,7 +64,7 @@ def extract_segments(rom, config, segment_names, destination):
         (destination / name).write_bytes(contents)
 
 
-def decode_tables(segments, config):
+def decode_tables(segments, config, redux=False):
     from text import msgdis
 
     class TokenOutput:
@@ -74,7 +87,11 @@ def decode_tables(segments, config):
             return output
 
     class DialogueDecoder(TokenOutput, msgdis.MessageDecoderNES):
-        pass
+        def decode(self, message):
+            # Redux uses FF padding after END in two dialogue records.
+            if redux:
+                message = message.rstrip(b"\x00\xff")
+            return super().decode(message)
 
     class CreditsDecoder(TokenOutput, msgdis.MessageDecoderCredits):
         pass
@@ -137,23 +154,46 @@ def write_catalogs(catalogs, output_dir, version):
         (output_dir / f"{table}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def write_translation_source(catalogs, output_dir, version):
+    """Write all English parts with one message per line for bounded reads."""
+    header = {"format": "mmfa-translation-source-v1", "version": version, "language": "en"}
+    with (output_dir / "translation-source.json").open("x", encoding="utf-8") as file:
+        file.write(json.dumps(header, ensure_ascii=False)[:-1])
+        for table, entries in catalogs.items():
+            file.write(f',\n"{table}": [\n')
+            for index, entry in enumerate(entries):
+                if index:
+                    file.write(",\n")
+                parts = [
+                    token["text"] if token["type"] == "text" else [token["value"]]
+                    for token in entry["source_tokens"]
+                    if token.get("name") != "HEADER"
+                ]
+                file.write(json.dumps([entry["id"], parts], ensure_ascii=False, separators=(",", ":")))
+            file.write("\n]")
+        file.write("\n}\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rom", type=Path, help="Local US cartridge dump in z64, v64 or n64 byte order")
     parser.add_argument("--mm-source", type=Path, default=MM_SOURCE, help="ZeldaRET mm checkout")
+    parser.add_argument("--version", choices=(VERSION, REDUX), default=VERSION)
     parser.add_argument(
-        "--out", type=Path, default=PROJECT / "private" / "n64-us",
+        "--out", type=Path,
         help="New directory for private JSON and TXT exports",
     )
     args = parser.parse_args()
+    output = args.out or (PROJECT / "private" / args.version)
+    redux = args.version == REDUX
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(args.mm_source.resolve() / "tools"))
 
     try:
-        if args.out.exists():
-            raise FileExistsError(f"Output directory already exists: {args.out}")
+        if output.exists():
+            raise FileExistsError(f"Output directory already exists: {output}")
         checksum_path = args.mm_source / "baseroms" / VERSION / "checksum-compressed.md5"
-        expected = checksum_path.read_text(encoding="utf-8").split()[0]
+        expected = REDUX_MD5 if redux else checksum_path.read_text(encoding="utf-8").split()[0]
         rom = load_rom(args.rom, expected)
 
         from version import version_config
@@ -164,15 +204,19 @@ def main():
         with TemporaryDirectory(prefix="mmfa-", dir=private_dir) as temporary:
             segments = Path(temporary)
             extract_segments(
-                rom, config, ("code", "message_data_static", "staff_message_data_static"), segments
+                rom, config, ("code", "message_data_static", "staff_message_data_static"), segments,
+                redux=redux,
             )
-            catalogs = decode_tables(segments, config)
-        write_catalogs(catalogs, args.out, VERSION)
+            catalogs = decode_tables(segments, config, redux=redux)
+        write_catalogs(catalogs, output, args.version)
+        write_translation_source(catalogs, output, args.version)
     except (ImportError, OSError, ValueError) as error:
         parser.exit(1, f"Extraction failed: {error}\n")
+    except AssertionError:
+        parser.exit(1, "Extraction failed: the ROM contains an unexpected message encoding.\n")
 
     for table, entries in catalogs.items():
-        print(f"{table}: {len(entries)} entries in {args.out}")
+        print(f"{table}: {len(entries)} entries in {output}")
 
 
 if __name__ == "__main__":
