@@ -1,10 +1,10 @@
 """Small fixtures for the renderer plus an optional check of both private builds."""
 
 import json
-from pathlib import Path
 import struct
 import sys
 import unittest
+from pathlib import Path
 
 import crunch64
 import ipl3checksum
@@ -15,10 +15,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 from build_fa import ATLAS, BANK, CODE, Cartridge
 from extract_messages import MM_SOURCE, REDUX_MD5, load_rom
 from native_ui import encode, name_archive
-from rtl import Compiler, FONTS, records, strips
+from rtl import FONTS, Compiler, records, strips
 from verify_base import redux_settings
 
 sys.path.insert(0, str(MM_SOURCE / "tools"))
+import itertools
+
 from text import msgdis
 from version import version_config
 
@@ -126,6 +128,12 @@ class TestPreview(unittest.TestCase):
     def test_preview_02(self):
         self.verify_pilot("preview-02", ATLAS)
 
+    @unittest.skipUnless(
+        (ROOT / "private/preview-03/SHA256SUMS").is_file(), "No local preview-03"
+    )
+    def test_preview_03(self):
+        self.verify_pilot("preview-03", ATLAS)
+
     def verify_pilot(self, directory, atlas):
         from buildtools import dmadata
 
@@ -155,8 +163,25 @@ class TestPreview(unittest.TestCase):
                 for e in cart.dma
                 if e.rom_start != 0xFFFFFFFF
             )
-            self.assertTrue(all(b <= c for (a, b), (c, d) in zip(ranges, ranges[1:])))
+            self.assertTrue(
+                all(b <= c for (a, b), (c, d) in itertools.pairwise(ranges))
+            )
             self.assertLessEqual(ranges[-1][-1], len(data))
+            if directory == "preview-03":
+                from inspect_ui import samples
+                from player_names import LETTERS, SHORTCUTS, joins
+
+                self.assertEqual(len(list(samples(cart))), 222)
+                payload = cart.segment(1544)
+                self.assertFalse(any(payload[0x7E00:0x7F00]))
+                self.assertEqual(payload[0x7FC0:0x7FE7], bytes(map(joins, LETTERS)))
+                self.assertEqual(
+                    payload[0x7F80:0x7FB4],
+                    bytes(96 + LETTERS.index(c) for c in LETTERS + SHORTCUTS),
+                )
+                self.assertEqual(payload[0x7F40:0x7F74], bytes(range(10, 62)))
+                for offset in range(0x10000, 0x14E00, 128):
+                    self.assertTrue(any(payload[offset : offset + 128]))
             rebuilt = dict(messages(cart))
             self.assertEqual(baseline.keys(), rebuilt.keys())
             self.assertEqual(
@@ -169,7 +194,7 @@ class TestPreview(unittest.TestCase):
                 stream = cart.segment(idx)
                 start = struct.unpack_from(">I", stream)[0]
                 offsets = [0, *struct.unpack_from(f">{start // 4 - 1}I", stream, 4)]
-                for a, b in zip(offsets, offsets[1:]):
+                for a, b in itertools.pairwise(offsets):
                     self.assertLess(a, b)
                     self.assertEqual(
                         len(crunch64.yaz0.decompress(stream[start + a : start + b])),
