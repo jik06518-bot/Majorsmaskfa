@@ -19,6 +19,7 @@ SOURCES = {
     "HarbourMasters/2ship2harkinian": "99a989d7a697ee551b2ba8bcc12f6624ad2eabf0",
     "Zelda64Recomp/Zelda64Recomp": "b65c482ed672258eb684ab94a4e8c8aa662615ee",
     "rastikerdar/vazirmatn": "6e553e33489a8f9dfaccc76860a2e3f3c1e66de7",
+    "MohamadDarvishi/Arad": "ae7c35e3fa28eca3b1bdcce932205006186c905e",
     "Haj-amirreza/ootfa-helper": "cb61ded3cafe9784c5122bc0a3f21c37a42ecf88",
     "Haj-amirreza/ootfa-translation": "bad2c83e0cd1699e5a65916bea12538435e13ca6",
     "Haj-amirreza/zelda": "5020bfa67c2f1ca2cadce2943e6ca8aa4fecd617",
