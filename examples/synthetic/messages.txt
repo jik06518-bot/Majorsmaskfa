@@ -1,0 +1,2 @@
+# synthetic / messages
+0x1234  [HEADER(0x1234, 0xFF, 0xFFFF, 0x0000, 0x0000, 0x0000)]«0: Open the "sample" gate.»[NEWLINE][NAME][FADE(5)]

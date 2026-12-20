@@ -1,0 +1,43 @@
+{
+  "format": "mmfa-message-catalog-v1",
+  "version": "synthetic",
+  "language": "en",
+  "table": "messages",
+  "entries": [
+    {
+      "id": "0x1234",
+      "box_type": 2,
+      "box_position": 1,
+      "source_tokens": [
+        {
+          "type": "control",
+          "name": "HEADER",
+          "value": "HEADER(0x1234, 0xFF, 0xFFFF, 0x0000, 0x0000, 0x0000)"
+        },
+        {
+          "type": "text",
+          "index": 0,
+          "text": "Open the \"sample\" gate."
+        },
+        {
+          "type": "control",
+          "name": "NEWLINE",
+          "value": "NEWLINE"
+        },
+        {
+          "type": "control",
+          "name": "NAME",
+          "value": "NAME"
+        },
+        {
+          "type": "control",
+          "name": "FADE",
+          "value": "FADE(5)"
+        }
+      ],
+      "texts_fa": [
+        ""
+      ]
+    }
+  ]
+}
