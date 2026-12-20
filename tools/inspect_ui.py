@@ -50,7 +50,8 @@ def texture_index(name):
             t.get("Format"),
         )
         for t in xml.iter("Texture")
-        if name == "parameter_static" or t.get("OutName", "").endswith("_eng")
+        if name in ("parameter_static", "schedule_static", "week_static")
+        or t.get("OutName", "").endswith("_eng")
     }
 
 
@@ -101,6 +102,26 @@ def samples(cart):
         yield group, row
 
 
+def calendar_samples(cart):
+    for name, prefix in (
+        ("week_static", "clock_day_"),
+        ("schedule_static", "bombers_notebook_day_"),
+    ):
+        data = cart.segment(cart.names.index(name))
+        index = texture_index(name)
+        for day in ("1st", "2nd", "final"):
+            key = prefix + day
+            yield key, decode(data, *index[key])
+    yield "bombers_notebook_1800", decode(data, *index["bombers_notebook_1800"])
+    digits = Image.new("RGBA", (160, 17))
+    for i in range(10):
+        im = decode(data, *index[f"bombers_notebook_digit_{i}"])
+        if not im.getbbox():
+            raise ValueError(f"Missing notebook digit {i}")
+        digits.paste(im, (16 * i, 0))
+    yield "bombers_notebook_digits", digits
+
+
 def inspect(rom, output):
     sys.path.insert(0, str(MM_SOURCE / "tools"))
     from buildtools import dmadata
@@ -110,7 +131,7 @@ def inspect(rom, output):
     cart = Cartridge(load_rom(PROJECT / "private/redux.z64", REDUX_MD5), cfg)
     cart.image = rom.read_bytes()
     cart.dma = dmadata.read_dmadata(memoryview(cart.image), cfg.dmadata_start)
-    rows = list(samples(cart))
+    rows = [*samples(cart), *calendar_samples(cart)]
     canvas = Image.new("RGB", (4 * 520, ((len(rows) + 3) // 4) * 82), "#101824")
     draw = ImageDraw.Draw(canvas)
     font = ImageFont.load_default(size=15)

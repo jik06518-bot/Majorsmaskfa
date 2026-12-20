@@ -20,6 +20,26 @@ except ImportError:
 
 
 class TestGlyphs(unittest.TestCase):
+    def test_save_copies(self):
+        from check_slot import SLOT_OFFSETS, check_slot
+
+        data = bytearray(296960)
+        for pos in SLOT_OFFSETS:
+            name = bytes.fromhex("76746f713e3e0504")
+            data[pos + 0x2C : pos + 0x34] = name
+            data[pos + 0x1008 : pos + 0x100A] = sum(name).to_bytes(2, "little")
+        check_slot(data, "لینک۴۵")
+        with self.assertRaises(ValueError):
+            check_slot(data, "لینک۵۴")
+        data[SLOT_OFFSETS[1]] = 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            check_slot(data, "لینک۴۵")
+        data[SLOT_OFFSETS[1] + 0x1008 : SLOT_OFFSETS[1] + 0x100A] = (
+            sum(name) + 1
+        ).to_bytes(2, "little")
+        with self.assertRaisesRegex(ValueError, "differ"):
+            check_slot(data, "لینک۴۵")
+
     def test_letters(self):
         self.assertEqual(len(set(LETTERS)), 39)
         self.assertEqual(len(LETTERS + SHORTCUTS), 52)

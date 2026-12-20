@@ -105,6 +105,7 @@ def patch_ui(cart, labels, family):
             for key, text in labels["headings"].items():
                 heading(data, textures, key, text, family)
         cart.replace(index, data)
+    patch_calendar(cart, labels["title_static"], family)
     print(f"UI: {sum(map(len, labels.values()))} labels")
 
 
@@ -147,3 +148,47 @@ def patch_names(cart, labels, family):
         index = cart.names.index(name)
         cart.replace(index, name_archive(cart.segment(index), labels[name], family))
         print(f"{name}: {len(labels[name])} names")
+
+
+def patch_calendar(cart, labels, family):
+    """Reuse the existing day labels in the three-day clock and the notebook."""
+    from player_names import numeral
+
+    for name in ("schedule_static", "week_static"):
+        idx = cart.names.index(name)
+        data = cart.segment(idx)
+        tree = ElementTree.parse(MM_SOURCE / "assets/xml/interface" / f"{name}.xml")
+        textures = {t.get("OutName"): t for t in tree.iter("Texture")}
+
+        def write(key, mask, fmt, textures=textures, data=data):
+            tex = textures[key]
+            w, h = int(tex.get("Width")), int(tex.get("Height"))
+            pos = int(tex.get("Offset"), 16)
+            if mask.size != (w, h) or tex.get("Format") != fmt or not mask.getbbox():
+                raise ValueError(f"Bad calendar asset {key}")
+            raw = mask.tobytes() if fmt == "i8" else encode(mask, fmt)
+            if pos + len(raw) > len(data):
+                raise ValueError(key)
+            data[pos : pos + len(raw)] = raw
+
+        for day, key, width in (
+            ("1st", "first_day", 38),
+            ("2nd", "second_day", 42),
+            ("final", "final_day", 46),
+        ):
+            if name == "week_static":
+                write("clock_day_" + day, label(labels[key], family, 48, 27, 2), "i8")
+            else:
+                # The stock time popup draws a small circle at x=56.
+                # Offsets are 16, 12 and 9 respectively for the three days.
+                row = Image.new("L", (48, 22))
+                row.paste(label(labels[key], family, width, 22, 1), (0, 0))
+                write("bombers_notebook_day_" + day + "_eng", row, "ia8")
+        if name == "schedule_static":
+            # Use the per-digit advance from z_play_hireso.c.
+            for i, advance in enumerate((13, 8, 12, 13, 14, 13, 12, 12, 13, 12)):
+                digit = Image.new("L", (16, 17))
+                digit.paste(numeral(family, i, advance, 17), (0, 0))
+                write(f"bombers_notebook_digit_{i}", digit, "i4")
+            write("bombers_notebook_1800", label("۱۸:۰۰", family, 48, 11, 1), "ia4")
+        cart.replace(idx, data)

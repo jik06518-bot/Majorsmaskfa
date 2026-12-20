@@ -134,6 +134,12 @@ class TestPreview(unittest.TestCase):
     def test_preview_03(self):
         self.verify_pilot("preview-03", ATLAS)
 
+    @unittest.skipUnless(
+        (ROOT / "private/preview-04/SHA256SUMS").is_file(), "No local preview-04"
+    )
+    def test_preview_04(self):
+        self.verify_pilot("preview-04", ATLAS)
+
     def verify_pilot(self, directory, atlas):
         from buildtools import dmadata
 
@@ -167,7 +173,20 @@ class TestPreview(unittest.TestCase):
                 all(b <= c for (a, b), (c, d) in itertools.pairwise(ranges))
             )
             self.assertLessEqual(ranges[-1][-1], len(data))
-            if directory == "preview-03":
+            if directory == "preview-04":
+                from inspect_ui import calendar_samples
+
+                images = list(calendar_samples(cart))
+                self.assertEqual(len(images), 8)
+                for (key, image), (oldkey, old) in zip(
+                    images, calendar_samples(orig), strict=True
+                ):
+                    self.assertEqual(key, oldkey)
+                    self.assertTrue(image.getbbox())
+                    self.assertNotEqual(image.tobytes(), old.tobytes())
+                self.assertEqual(cart.segment(23)[0x32B0:], orig.segment(23)[0x32B0:])
+                self.assertEqual(cart.segment(23)[:0x1F70], orig.segment(23)[:0x1F70])
+            if directory in ("preview-03", "preview-04"):
                 from inspect_ui import samples
                 from player_names import LETTERS, SHORTCUTS, joins
 

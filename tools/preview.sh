@@ -20,6 +20,8 @@ for font in vazirmatn arad; do
         "$@" \
         --ui translations/ui.json --names translations/names.json \
         --contrast --spaced-alarm --font "$font"
+    "$py" tools/verify_build.py "$out.z64"
+    "$py" tools/inspect_ui.py "$out.z64" "$out-ui.png"
     "$flips" --create --bps "$us" "$out.z64" "$out.bps"
     "$flips" --apply "$out.bps" "$us" "$out-check.z64"
     cmp "$out.z64" "$out-check.z64"
