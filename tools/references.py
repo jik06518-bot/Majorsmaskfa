@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2] / "majora-references"
 SOURCES = {
+    "fzurita/mupen64plus-ae": "f3c381bcc58e4adce897aba323193d3f407e30e3",
     "zeldaret/mm": "c632c7afa7c1501e44cff42e5f45f8ef14d40b69",
     "Maroc-rh/Majora-s-Mask-REDUX": "ce57d0cbd0c3493e7cabc8fcd1bbaf9f65f373e7",
     "ShadowOne333/Zelda64-Redux-Documentation": "4ff5f2f8dc24cef117f25bea6aa055b4f9698cbc",
