@@ -55,4 +55,18 @@ drawStrip:
 normal:
     j 0x8014995C          ; Message_DrawTextChar (original colour / alpha)
     nop
+; Optional interval for the low health warning. Keep the original conditions,
+; heartbeat and first alarm, then play once per three eligible pulses.
+.org 0x80757B00
+alarm:
+    lui t0, 0x8075
+    lbu t1, 0x7EF0(t0)
+    beq t1, zero, sound
+    addiu t1, t1, -1
+    jr ra
+    sb t1, 0x7EF0(t0)
+sound:
+    addiu t1, zero, 2
+    j 0x8019F0C8
+    sb t1, 0x7EF0(t0)
 .close

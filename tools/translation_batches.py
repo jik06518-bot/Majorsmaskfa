@@ -34,14 +34,21 @@ def split(source, output, size):
         (output / name).write_text(body, encoding="utf-8")
 
 
-def pack(source, path, output):
-    if source.get("version") != "n64-us" or any(not source.get(table) for table in TABLES):
+def pack(source, path, output, previous=None):
+    if source.get("version") not in {"n64-us", "n64-us-redux-drive"} or any(not source.get(table) for table in TABLES):
         raise ValueError("The translator kit requires the complete US source.")
+    if previous and (source["version"] != "n64-us-redux-drive" or previous.get("version") != "n64-us"):
+        raise ValueError("--compare-us expects the US source when packing Redux.")
     docs = Path(__file__).resolve().parents[1] / "docs"
     with ZipFile(output, "x", compression=ZIP_DEFLATED) as archive:
         archive.write(path, "translation-source.json")
         for guide in ("translator.fa.md", "glossary.fa.md", "voices.fa.md"):
             archive.write(docs / guide, guide)
+        if previous:
+            before = dict(previous["messages"])
+            changed = {**source, "credits": [], "messages": [[k, v] for k, v in source["messages"] if before.get(k) != v]}
+            for name, body in batches(changed, 40):
+                archive.writestr("review-us-to-redux/" + name, body)
         for name, body in batches(source, 40):
             archive.writestr("batches/" + name, body)
 
@@ -98,6 +105,7 @@ def main():
     kit = commands.add_parser("pack", help="Bundle both US tables, guides and batches for translation.")
     kit.add_argument("source", type=Path)
     kit.add_argument("output", type=Path)
+    kit.add_argument("--compare-us", type=Path)
     verify = commands.add_parser("check")
     verify.add_argument("source", type=Path)
     verify.add_argument("translations", nargs="+", type=Path)
@@ -108,7 +116,7 @@ def main():
         if source.get("format") != "mmfa-translation-source-v1":
             raise ValueError("Expected a translation-source.json catalog.")
         if args.command == "pack":
-            pack(source, args.source, args.output)
+            pack(source, args.source, args.output, read_json(args.compare_us) if args.compare_us else None)
         elif args.command == "split":
             if args.size < 1:
                 parser.error("--size must be positive.")

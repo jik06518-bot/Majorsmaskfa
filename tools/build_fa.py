@@ -2,22 +2,30 @@
 
 import argparse
 import hashlib
-from pathlib import Path
 import struct
 import subprocess
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import crunch64
 import ipl3checksum
-
-from extract_messages import (PROJECT, MM_SOURCE, VERSION, REDUX_MD5, decode_tables,
-                              extract_segments, load_rom, write_translation_source)
-from native_ui import patch_ui, patch_names
-from rtl import Compiler, FONTS, REF
+from extract_messages import (
+    MM_SOURCE,
+    PROJECT,
+    REDUX_MD5,
+    VERSION,
+    decode_tables,
+    extract_segments,
+    load_rom,
+    write_translation_source,
+)
+from native_ui import patch_names, patch_ui
+from rtl import FONTS, REF, Compiler
 from translation_batches import check, read_json
 
 CODE = 0x800A5AC0
+BANK = 0x03841000
 ATLAS = 0x03900000
 
 
@@ -42,7 +50,9 @@ def rewrite_messages(code, original, table, translations, compiler):
         data = original[start:stop]
         if key in translations:
             try:
-                data = compiler.compile(data, translations[key])
+                data = compiler.compile(
+                    data, translations[key], narration=0x1F52 <= int(key, 16) <= 0x1F56
+                )
             except (ValueError, StopIteration) as error:
                 raise ValueError(f"{key}: {error}") from error
         struct.pack_into(">I", code, offset + 4, 0x08000000 + len(bank))
@@ -50,18 +60,34 @@ def rewrite_messages(code, original, table, translations, compiler):
     return bytes(bank).ljust(align(max(len(bank), len(original))), b"\0")
 
 
-def hooks(code, payload, scratch, armips):
+def hooks(code, payload, scratch, armips, contrast, spaced_alarm):
     subprocess.run([armips, PROJECT / "patch/rtl.asm"], cwd=scratch, check=True)
     data = (scratch / "hooks.bin").read_bytes()
     if not 256 < len(data) <= 0x500 or any(payload[0x7900:0x8000]):
         raise ValueError("Unexpected Redux hook space")
-    payload[0x7900:0x7900 + len(data)] = data
-    for vram, before, after in (
+    payload[0x7900 : 0x7900 + len(data)] = data
+    edits = [
+        # Relocate the message bank. Preserve the low half (0x1000) at both
+        # language branches of Message_OpenText and Message_ContinueTextbox.
+        (0x801511DC, 0x3C0D00AD, 0x3C0D0384),
+        (0x80151248, 0x3C1800AD, 0x3C180384),
+        (0x80151674, 0x3C0D00AD, 0x3C0D0384),
+        (0x801516C4, 0x3C1800AD, 0x3C180384),
         (0x801748C4, 0x34C67870, 0x34C68000),
         (0x8015E684, 0x0C03D3D5, 0x0C1D5E40),  # jal 80757900
         (0x8015AE4C, 0x0C052657, 0x0C1D5E80),  # jal 80757A00
         (0x8015AE7C, 0x0C052657, 0x0C1D5E80),
-    ):
+    ]
+    if contrast:
+        edits.extend(
+            [
+                (0x80150C9C, 0x241900AA, 0x241900DA),  # ordinary boxes, 170 -> 218
+                (0x80150C88, 0x240F00B4, 0x240F00DC),  # ocarina, 180 -> 220
+            ]
+        )
+    if spaced_alarm:
+        edits.append((0x801018E4, 0x0C067C32, 0x0C1D5EC0))
+    for vram, before, after in edits:
         if struct.unpack_from(">I", code, vram - CODE)[0] != before:
             raise ValueError(f"Unexpected instruction at {vram:08X}")
         struct.pack_into(">I", code, vram - CODE, after)
@@ -80,13 +106,14 @@ class Cartridge:
         if len(self.dma) != 1545 or free != 0x1ED1D30 or any(base[free:]):
             raise ValueError("Unexpected free space")
         self.spaces = [(len(base) - free, free)]
-        self.counts = {}
 
     def segment(self, index):
         e = self.dma[index]
         if e.is_compressed():
-            return bytearray(crunch64.yaz0.decompress(bytes(self.image[e.rom_start:e.rom_end])))
-        return self.image[e.rom_start:e.rom_start + e.vrom_end - e.vrom_start]
+            return bytearray(
+                crunch64.yaz0.decompress(bytes(self.image[e.rom_start : e.rom_end]))
+            )
+        return self.image[e.rom_start : e.rom_start + e.vrom_end - e.vrom_start]
 
     def allocate(self, size):
         for space, pos in sorted(self.spaces):
@@ -99,8 +126,10 @@ class Cartridge:
     def replace(self, index, contents):
         e = self.dma[index]
         end = e.vrom_start + len(contents)
-        if end != e.vrom_end and not (index == 29 and e.vrom_end <= end <= self.dma[30].vrom_start):
-            raise ValueError(f"Segment {index} exceeds VROM allocation by {end - e.vrom_end}")
+        if end != e.vrom_end:
+            raise ValueError(
+                f"Segment {index} exceeds VROM allocation by {end - e.vrom_end}"
+            )
         if e.is_compressed():
             data = bytes(crunch64.yaz0.compress(bytes(contents)))
             size = e.rom_end - e.rom_start
@@ -112,16 +141,27 @@ class Cartridge:
         if len(data) > size:
             pos = self.allocate(len(data))
             self.spaces.append((size, e.rom_start))
-        self.image[pos:pos + len(data)] = data
-        struct.pack_into(">IIII", self.image, self.start + 16 * index, e.vrom_start, end, pos,
-                         pos + len(data) if e.is_compressed() else 0)
+        self.image[pos : pos + len(data)] = data
+        struct.pack_into(
+            ">IIII",
+            self.image,
+            self.start + 16 * index,
+            e.vrom_start,
+            end,
+            pos,
+            pos + len(data) if e.is_compressed() else 0,
+        )
 
-    def finish(self, atlas):
+    def finish(self, bank, atlas):
         slot = self.start + 16 * len(self.dma)
-        if any(self.image[slot:slot + 32]) or not atlas:
+        if any(self.image[slot : slot + 48]) or not atlas or BANK + len(bank) > ATLAS:
             raise ValueError("No free DMA slot or empty atlas")
+        pos = self.allocate(len(bank))
+        self.image[pos : pos + len(bank)] = bank
+        struct.pack_into(">IIII", self.image, slot, BANK, BANK + len(bank), pos, 0)
+        slot += 16
         pos = self.allocate(len(atlas))
-        self.image[pos:pos + len(atlas)] = atlas
+        self.image[pos : pos + len(atlas)] = atlas
         struct.pack_into(">IIII", self.image, slot, ATLAS, ATLAS + len(atlas), pos, 0)
         crc = ipl3checksum.CICKind.CIC_X105.calculateChecksum(bytes(self.image))
         struct.pack_into(">II", self.image, 16, *crc)
@@ -130,14 +170,19 @@ class Cartridge:
 
 def build(args, scratch):
     sys.path.insert(0, str(MM_SOURCE / "tools"))
-    from version import version_config
     from text import msgdis
+    from version import version_config
 
     config = version_config.load_version_config(VERSION)
     base = load_rom(args.redux, REDUX_MD5)
     cart = Cartridge(base, config)
-    extract_segments(base, config, ("code", "message_data_static", "staff_message_data_static"),
-                     scratch, redux=True)
+    extract_segments(
+        base,
+        config,
+        ("code", "message_data_static", "staff_message_data_static"),
+        scratch,
+        redux=True,
+    )
     catalogs = decode_tables(scratch, config, redux=True)
     write_translation_source(catalogs, scratch, "n64-us-redux-drive")
     check(read_json(scratch / "translation-source.json"), args.inputs, False)
@@ -149,19 +194,27 @@ def build(args, scratch):
         translations.update(batch["messages"])
     code = bytearray((scratch / "code").read_bytes())
     payload = cart.segment(-1)
-    hooks(code, payload, scratch, args.armips.resolve())
+    hooks(
+        code, payload, scratch, args.armips.resolve(), args.contrast, args.spaced_alarm
+    )
     compiler = Compiler(args.font, msgdis.MessageDecoderNES())
-    bank = rewrite_messages(code, (scratch / "message_data_static").read_bytes(),
-                            config.variables["sMessageTableNES"] - CODE, translations, compiler)
+    bank = rewrite_messages(
+        code,
+        (scratch / "message_data_static").read_bytes(),
+        config.variables["sMessageTableNES"] - CODE,
+        translations,
+        compiler,
+    )
     cart.replace(31, code)
-    cart.replace(29, bank)
     cart.replace(len(cart.dma) - 1, payload)
-    print(f"{len(translations)} messages, {len(compiler.tiles)} tiles, {len(bank)} bytes")
+    print(
+        f"{len(translations)} messages, {len(compiler.tiles)} tiles, {len(bank)} bytes"
+    )
     if args.ui:
         patch_ui(cart, read_json(args.ui), args.font)
     if args.names:
         patch_names(cart, read_json(args.names), args.font)
-    return cart.finish(b"".join(compiler.tiles))
+    return cart.finish(bank, b"".join(compiler.tiles))
 
 
 def main():
@@ -169,6 +222,8 @@ def main():
     parser.add_argument("redux", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("inputs", nargs="+", type=Path)
+    parser.add_argument("--contrast", action="store_true")
+    parser.add_argument("--spaced-alarm", action="store_true")
     parser.add_argument("--ui", type=Path)
     parser.add_argument("--names", type=Path)
     parser.add_argument("--font", choices=FONTS, default="vazirmatn")

@@ -1,12 +1,11 @@
 """Shape logical Persian runs and compile native message streams for the US engine."""
 
-from functools import lru_cache
 import math
-from pathlib import Path
 import struct
+from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, features
-
 from translation_batches import BUTTON
 
 REF = Path(__file__).resolve().parents[2] / "majora-references"
@@ -14,7 +13,7 @@ FONTS = {
     "vazirmatn": REF / "vazirmatn/fonts/ttf/Vazirmatn-SemiBold.ttf",
     "arad": REF / "Arad/Fonts/Main_Fonts/Static_TTF/Arad-SemiBold.ttf",
 }
-RTL = dict(direction="rtl", language="fa")
+RTL = {"direction": "rtl", "language": "fa"}
 
 
 @lru_cache(maxsize=32)
@@ -31,7 +30,9 @@ def raster(text, family, size=16):
     width = max(1, right - left, math.ceil(font.getlength(text, **RTL)))
     y = min(max(12, -top), 16 - bottom)
     im = Image.new("L", (width, max(16, bottom - top)))
-    ImageDraw.Draw(im).text((-left, max(y, -top)), text, font=font, anchor="ls", fill=255, **RTL)
+    ImageDraw.Draw(im).text(
+        (-left, max(y, -top)), text, font=font, anchor="ls", fill=255, **RTL
+    )
     if im.height > 16:
         im = im.resize((im.width, 16), Image.Resampling.LANCZOS)
     return im.point(lambda v: min(255, int(v * 1.17)))
@@ -96,7 +97,7 @@ class Compiler:
     def text(self, value):
         cursor = 0
         for match in BUTTON.finditer(value):
-            self.run(value[cursor:match.start()])
+            self.run(value[cursor : match.start()])
             self.native(bytes([self.buttons[match.group()]]), 14, 1)
             cursor = match.end()
         self.run(value[cursor:])
@@ -111,10 +112,11 @@ class Compiler:
         if self.x < 52:
             raise ValueError(f"Line too long by {52 - self.x}px. Shorten {value!r}")
 
-    def compile(self, raw, translated):
+    def compile(self, raw, translated, narration=False):
         self.output = bytearray(raw[:11])
         self.slots = self.decoded = 0
-        self.x = 258
+        right = 232 if narration else 258
+        self.x = right
         remaining = iter(translated)
         for name, data in records(raw, self.decoder.control_codes):
             if name == "TEXT":
@@ -122,16 +124,35 @@ class Compiler:
             elif name == "NAME":
                 self.native(data, 79, 8)
             else:
-                if data[0] not in {*range(9), *range(0x10, 0x20), 0xBF, 0xC2, 0xC3}:
+                if data[0] not in {
+                    *range(9),
+                    0x0A,
+                    *range(0x10, 0x20),
+                    0xBF,
+                    0xC2,
+                    0xC3,
+                }:
                     raise ValueError(f"Unsupported dynamic field {name}")
                 self.output.extend(data)
                 self.decoded += data[1] if name == "SHIFT" else len(data)
+            if name in {"TWO_CHOICE", "THREE_CHOICE"}:
+                # The engine draws the cursor at X=48, left of short answers.
+                right = self.x = 91
+            if name == "TEXT_SPEED":
+                self.decoded += 1
             if self.slots > 120 or self.decoded >= 200:
                 raise ValueError("Page exceeds native font or message buffer")
-            if name in {"NEWLINE", "CARRIAGE_RETURN", "BOX_BREAK", "BOX_BREAK2", "BOX_BREAK_DELAYED"}:
-                self.x = 258
+            if name in {
+                "NEWLINE",
+                "CARRIAGE_RETURN",
+                "BOX_BREAK",
+                "BOX_BREAK2",
+                "BOX_BREAK_DELAYED",
+            }:
+                self.x = right
             if name.startswith("BOX_BREAK"):
                 self.slots = self.decoded = 0
+                right = self.x = 232 if narration else 258
         if next(remaining, None) is not None or len(self.output) > 1280:
             raise ValueError("Invalid fragment count or message exceeds 1280 bytes")
         return bytes(self.output).ljust((len(self.output) + 3) & ~3, b"\0")

@@ -1,0 +1,135 @@
+"""Small fixtures for the renderer plus an optional check of both private builds."""
+
+import json
+from pathlib import Path
+import struct
+import sys
+import unittest
+
+import crunch64
+import ipl3checksum
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from build_fa import ATLAS, BANK, CODE, Cartridge
+from extract_messages import MM_SOURCE, REDUX_MD5, load_rom
+from native_ui import encode, name_archive
+from rtl import Compiler, FONTS, records, strips
+from verify_base import redux_settings
+
+sys.path.insert(0, str(MM_SOURCE / "tools"))
+from text import msgdis
+from version import version_config
+
+
+class TestRender(unittest.TestCase):
+    def setUp(self):
+        self.decoder = msgdis.MessageDecoderNES()
+
+    def test_right_first(self):
+        im = Image.new("L", (17, 16))
+        im.putpixel((16, 0), 255)
+        im.putpixel((0, 0), 128)
+        first, last = strips(im)
+        self.assertEqual((len(first), first[7], last[7]), (128, 15, 8))
+        for fmt, length in (("i4", 128), ("ia8", 256), ("ia4", 128)):
+            self.assertEqual(len(encode(Image.new("L", (16, 16)), fmt)), length)
+
+    def test_embedded_control_bytes(self):
+        raw = bytes(11) + b"\x1e\xbf\x00a\x11b\xbf\x00"
+        self.assertEqual(
+            [n for n, _ in records(raw, self.decoder.control_codes)],
+            ["SFX", "TEXT", "NEWLINE", "TEXT", "END"],
+        )
+
+    def test_positions(self):
+        for font, path in FONTS.items():
+            if not path.is_file():
+                self.skipTest("Fetch both font references first")
+            c = Compiler(font, self.decoder)
+            data = c.compile(bytes(11) + b"a\x11b\xbf", ["جنگل", "جنگل"])
+            first = data[11:15]
+            self.assertEqual(first[:2], bytes([128, 258 - 12 - 32]))
+            self.assertEqual(data.count(first), 2)
+            self.assertGreater(len(c.tiles), 1)
+            with self.assertRaises(ValueError):
+                c.compile(bytes(11) + b"a\xbf", ["جنگل " * 50])
+            with self.assertRaisesRegex(ValueError, "Unsupported"):
+                c.compile(bytes(11) + b"\x0d\xbf", [])
+
+    def test_archive_repack(self):
+        a = bytes(crunch64.yaz0.compress(bytes(1024)))
+        orig = (struct.pack(">II", 8, len(a)) + a).ljust(2048, b"\0")
+        out = name_archive(orig, {}, "vazirmatn")
+        self.assertEqual(len(out), len(orig))
+        self.assertEqual(bytes(crunch64.yaz0.decompress(bytes(out[8:]))), bytes(1024))
+
+
+def messages(cart):
+    data = cart.segment(31)
+    bank = cart.segment(-2 if cart.dma[-1].vrom_start == ATLAS else 29)
+    offset = 0x801C6B98 - CODE
+    for _ in range(4588):
+        mid, ptr, nxt = struct.unpack_from(">H2xI4xI", data, offset)
+        yield f"0x{mid:04X}", bank[ptr & 0xFFFFFF : nxt & 0xFFFFFF]
+        offset += 8
+
+
+@unittest.skipUnless(
+    (ROOT / "private/preview-01/SHA256SUMS").is_file(), "No local preview-01"
+)
+class TestPreview(unittest.TestCase):
+    def test_release(self):
+        from buildtools import dmadata
+
+        config = version_config.load_version_config("n64-us")
+        base = load_rom(ROOT / "private/redux.z64", REDUX_MD5)
+        orig = Cartridge(base, config)
+        baseline = dict(messages(orig))
+        expected = {
+            k
+            for batch in ["intro", "forest", "masks", "time"]
+            for k, v in json.loads((ROOT / f"translations/{batch}.json").read_text())[
+                "messages"
+            ]
+        }
+        self.assertEqual(len(expected), 47)
+        for family in FONTS:
+            data = (ROOT / f"private/preview-01/MM-FA-Redux-{family}.z64").read_bytes()
+            self.assertEqual(len(data), len(base))
+            self.assertEqual(assembled_crc(data), struct.unpack_from(">II", data, 16))
+            self.assertEqual(redux_settings(base), redux_settings(data))
+            cart = Cartridge(base, config)
+            cart.image = data
+            cart.dma = dmadata.read_dmadata(memoryview(data), config.dmadata_start)
+            self.assertEqual([e.vrom_start for e in cart.dma[-2:]], [BANK, ATLAS])
+            ranges = sorted(
+                (e.rom_start, e.rom_end or e.rom_start + e.vrom_end - e.vrom_start)
+                for e in cart.dma
+                if e.rom_start != 0xFFFFFFFF
+            )
+            self.assertTrue(all(b <= c for (a, b), (c, d) in zip(ranges, ranges[1:])))
+            self.assertLessEqual(ranges[-1][-1], len(data))
+            rebuilt = dict(messages(cart))
+            self.assertEqual(baseline.keys(), rebuilt.keys())
+            self.assertEqual(
+                {k for k in baseline if baseline[k] != rebuilt[k]}, expected
+            )
+            for k in expected:
+                self.assertEqual(rebuilt[k][:11], baseline[k][:11])
+            self.assertEqual(cart.segment(30), orig.segment(30))
+            for idx in (17, 18):
+                stream = cart.segment(idx)
+                start = struct.unpack_from(">I", stream)[0]
+                offsets = [0, *struct.unpack_from(f">{start // 4 - 1}I", stream, 4)]
+                for a, b in zip(offsets, offsets[1:]):
+                    self.assertLess(a, b)
+                    self.assertEqual(
+                        len(crunch64.yaz0.decompress(stream[start + a : start + b])),
+                        1024,
+                    )
+
+
+def assembled_crc(data):
+    return tuple(ipl3checksum.CICKind.CIC_X105.calculateChecksum(data))
