@@ -26,7 +26,8 @@ from translation_batches import check, read_json
 
 CODE = 0x800A5AC0
 BANK = 0x03841000
-ATLAS = 0x03900000
+STAFF = 0x0383B000
+ATLAS = 0x04000000
 
 
 def align(n):
@@ -60,7 +61,35 @@ def rewrite_messages(code, original, table, translations, compiler):
     return bytes(bank).ljust(align(max(len(bank), len(original))), b"\0")
 
 
-def hooks(code, payload, scratch, armips, contrast, spaced_alarm):
+def rewrite_credits(code, original, table, translations, compiler, decoder):
+    rows = []
+    for pos in range(table, table + 46 * 8, 8):
+        mid, ptr = struct.unpack_from(">H2xI", code, pos)
+        if mid == 0xFFFF:
+            break
+        if ptr >> 24 != 7:
+            raise ValueError("Unexpected credit segment")
+        rows.append((pos, f"0x{mid:04X}", ptr & 0xFFFFFF))
+    if len(rows) != 45 or mid != 0xFFFF:
+        raise ValueError("Unexpected credit table")
+    out = bytearray()
+    for (pos, key, start), stop in zip(
+        rows, [r[2] for r in rows[1:]] + [len(original)], strict=True
+    ):
+        data = original[start:stop]
+        if key in translations:
+            try:
+                data = compiler.credits(data, translations[key], decoder)
+            except ValueError as error:
+                raise ValueError(f"{key}: {error}") from error
+        struct.pack_into(">I", code, pos + 4, 0x07000000 + len(out))
+        out.extend(data)
+    # The final entry has no text, but its transfer length still uses the next pointer.
+    struct.pack_into(">I", code, pos + 12, 0x07000000 + len(out))
+    return bytes(out).ljust(align(len(out)), b"\0")
+
+
+def hooks(code, payload, scratch, armips, contrast, spaced_alarm, credits):
     subprocess.run([armips, PROJECT / "patch/rtl.asm"], cwd=scratch, check=True)
     data = (scratch / "hooks.bin").read_bytes()
     if not 256 < len(data) <= 0x500 or any(payload[0x7900:0x8000]):
@@ -78,6 +107,14 @@ def hooks(code, payload, scratch, armips, contrast, spaced_alarm):
         (0x8015AE4C, 0x0C052657, 0x0C1D5E80),  # jal 80757A00
         (0x8015AE7C, 0x0C052657, 0x0C1D5E80),
     ]
+    if credits:
+        edits.extend(
+            [
+                (0x80151154, 0x3C1900B4, 0x3C190384),  # STAFF + signed low half
+                (0x80160A28, 0x0C03D3D5, 0x0C1D5E40),
+                (0x8015F7B0, 0x0C052657, 0x0C1D5F00),
+            ]
+        )
     if contrast:
         edits.extend(
             [
@@ -121,6 +158,10 @@ class Cartridge:
                 self.spaces.remove((space, pos))
                 self.spaces.append((space - size, pos + size))
                 return pos
+        if len(self.image) == 32 << 20 and size <= 32 << 20:
+            self.spaces.append((32 << 20, len(self.image)))
+            self.image.extend(bytes(32 << 20))
+            return self.allocate(size)
         raise ValueError(f"No contiguous space for {size} bytes")
 
     def replace(self, index, contents):
@@ -152,10 +193,19 @@ class Cartridge:
             pos + len(data) if e.is_compressed() else 0,
         )
 
-    def finish(self, bank, atlas):
+    def finish(self, bank, atlas, staff=None):
         slot = self.start + 16 * len(self.dma)
         if any(self.image[slot : slot + 48]) or not atlas or BANK + len(bank) > ATLAS:
             raise ValueError("No free DMA slot or empty atlas")
+        if staff:
+            if STAFF + len(staff) > BANK or any(self.image[slot + 48 : slot + 64]):
+                raise ValueError("Credit bank exceeds its reserved range")
+            pos = self.allocate(len(staff))
+            self.image[pos : pos + len(staff)] = staff
+            struct.pack_into(
+                ">IIII", self.image, slot, STAFF, STAFF + len(staff), pos, 0
+            )
+            slot += 16
         pos = self.allocate(len(bank))
         self.image[pos : pos + len(bank)] = bank
         struct.pack_into(">IIII", self.image, slot, BANK, BANK + len(bank), pos, 0)
@@ -186,16 +236,21 @@ def build(args, scratch):
     catalogs = decode_tables(scratch, config, redux=True)
     write_translation_source(catalogs, scratch, "n64-us-redux-drive")
     check(read_json(scratch / "translation-source.json"), args.inputs, False)
-    translations = {}
+    translations, credits = {}, {}
     for path in args.inputs:
         batch = read_json(path)
-        if "credits" in batch:
-            raise ValueError("Credits use a different rendering path")
-        translations.update(batch["messages"])
+        credits.update(batch.get("credits", []))
+        translations.update(batch.get("messages", []))
     code = bytearray((scratch / "code").read_bytes())
     payload = cart.segment(-1)
     hooks(
-        code, payload, scratch, args.armips.resolve(), args.contrast, args.spaced_alarm
+        code,
+        payload,
+        scratch,
+        args.armips.resolve(),
+        args.contrast,
+        args.spaced_alarm,
+        bool(credits),
     )
     compiler = Compiler(args.font, msgdis.MessageDecoderNES())
     bank = rewrite_messages(
@@ -205,6 +260,16 @@ def build(args, scratch):
         translations,
         compiler,
     )
+    staff = None
+    if credits:
+        staff = rewrite_credits(
+            code,
+            (scratch / "staff_message_data_static").read_bytes(),
+            config.variables["sMessageTableCredits"] - CODE,
+            credits,
+            compiler,
+            msgdis.MessageDecoderCredits(),
+        )
     cart.replace(31, code)
     cart.replace(len(cart.dma) - 1, payload)
     print(
@@ -214,7 +279,7 @@ def build(args, scratch):
         patch_ui(cart, read_json(args.ui), args.font)
     if args.names:
         patch_names(cart, read_json(args.names), args.font)
-    return cart.finish(bank, b"".join(compiler.tiles))
+    return cart.finish(bank, b"".join(compiler.tiles), staff)
 
 
 def main():

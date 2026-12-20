@@ -3,16 +3,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 py=.venv/bin/python
-flips=../majora-references/Flips/flips
+flips=${FLIPS:-../majora-references/Flips/flips}
 us=private/majora-us.z64
 redux=private/redux.z64
 dir=private/"$1"
+shift
 mkdir "$dir"
+# Optional input is the exact set of merged translations to use.
+if (( $# == 0 )); then
+    set -- translations/{intro,forest,masks,time}.json
+fi
 "$py" tools/verify_base.py "$us" --redux "$redux"
 for font in vazirmatn arad; do
     out="$dir/MM-FA-Redux-$font"
     "$py" tools/build_fa.py "$redux" "$out.z64" \
-        translations/{intro,forest,masks,time}.json \
+        "$@" \
         --ui translations/ui.json --names translations/names.json \
         --contrast --spaced-alarm --font "$font"
     "$flips" --create --bps "$us" "$out.z64" "$out.bps"

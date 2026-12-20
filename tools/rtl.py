@@ -52,9 +52,9 @@ def strips(im):
         yield pack4(v >> 4 for v in tile.tobytes())
 
 
-def records(raw, codes):
+def records(raw, codes, start_at=11):
     """Split only at actual control boundaries. Parameters can contain BF or 00."""
-    pos = 11
+    pos = start_at
     while pos < len(raw):
         start = pos
         token = raw[pos]
@@ -62,7 +62,7 @@ def records(raw, codes):
             name, fmt = codes[token][:2]
             pos += 1 + sum(2 if c == "h" else 1 for c in fmt)
             yield name, raw[start:pos]
-            if token == 0xBF:
+            if name == "END":
                 return
         else:
             while pos < len(raw) and raw[pos] not in codes:
@@ -71,88 +71,170 @@ def records(raw, codes):
     raise ValueError("Missing END")
 
 
+# Upper bounds for text expanded by Message_DecodeNES, in screen pixels and
+# buffer entries. Dynamic values remain under the control of the game.
+FIELDS = {
+    "button": (14, 1),
+    "NAME": (84, 8),
+    "OWL_WARP": (118, 16),
+    "INPUT_BANK": (96, 12),
+    "INPUT_DOGGY_RACETRACK_BET": (96, 12),
+    "INPUT_BOMBER_CODE": (62, 6),
+    "INPUT_LOTTERY_CODE": (38, 4),
+    "RUPEES_TOTAL": (80, 12),
+    "RUPEES_SELECTED": (76, 11),
+    "HELD_ITEM_PRICE": (80, 12),
+    "TIMER_MINIGAME_2": (72, 9),
+    "TIMER_POSTMAN": (72, 9),
+    "TIME_UNTIL_MOON_CRASH": (64, 10),
+    "TIME_UNTIL_NEW_DAY": (64, 10),
+    "HOURS_UNTIL_MOON_CRASH": (58, 8),
+    "BOMBER_CODE": (40, 5),
+    "LOTTERY_CODE": (25, 3),
+    "LOTTERY_CODE_GUESS": (25, 3),
+    "TOKENS": (32, 4),
+    "STRAY_FAIRIES": (32, 4),
+    "CHEST_FLAGS": (32, 4),
+    "POINTS_BOAT_ARCHERY": (32, 4),
+    "HS_BOAT_ARCHERY": (32, 4),
+    "HS_TOWN_SHOOTING_GALLERY": (32, 4),
+    "HS_HORSE_BACK_BALLOON": (32, 4),
+    **{
+        f"STRAY_FAIRIES_LEFT_{area}": (18, 2)
+        for area in ("WOODFALL", "SNOWHEAD", "GREAT_BAY", "STONE_TOWER")
+    },
+    **{f"SPIDER_HOUSE_MASK_CODE_{i}": (10, 3) for i in range(1, 7)},
+    **{f"HS_DEKU_PLAYGROUND_DAY_{i}": (68, 9) for i in range(1, 4)},
+}
+BREAKS = {"NEWLINE", "CARRIAGE_RETURN", "BOX_BREAK", "BOX_BREAK2", "BOX_BREAK_DELAYED"}
+PASS = {*range(9), 0x0A, *range(0x10, 0x20), 0xBF, 0xC1, 0xC2, 0xC3, 0xD2, 0xE0}
+
+
 class Compiler:
     def __init__(self, family, decoder):
         self.family = family
         self.decoder = decoder
         self.buttons = {v: k for k, v in decoder.extraction_charmap.items()}
         self.tiles = {}
+        self.adjustments = []
 
     def add(self, x, tile):
         idx = self.tiles.setdefault(tile, len(self.tiles))
-        if not 32 <= x <= 275 or idx > 0xFFFF:
+        if not 32 <= x <= 275 or idx >= 1 << 18:
             raise ValueError("Tile position or atlas index out of range")
-        self.output.extend(struct.pack(">BBH", 0x80, x - 32, idx))
+        self.output.extend(struct.pack(">BBH", 0x80 + (idx >> 16), x - 32, idx & 65535))
         self.slots += 1
         self.decoded += 1
 
-    def native(self, data, width, count):
-        # A transparent tile sets X before the stock character advance (9px).
-        self.x -= width
-        self.add(self.x - 9, bytes(128))
-        self.output.extend(data)
-        self.slots += count
-        self.decoded += count
+    def parts(self, raw, translated):
+        remaining = iter(translated)
+        for name, data in records(raw, self.decoder.control_codes):
+            if name == "TEXT":
+                text = next(remaining, None)
+                if text is None:
+                    raise ValueError("Missing fragment")
+                cursor = 0
+                for match in BUTTON.finditer(text):
+                    if match.start() > cursor:
+                        yield "ink", raster(text[cursor : match.start()], self.family)
+                    yield "button", bytes([self.buttons[match.group()]])
+                    cursor = match.end()
+                if cursor < len(text):
+                    yield "ink", raster(text[cursor:], self.family)
+            else:
+                if data[0] not in PASS and name not in FIELDS:
+                    raise ValueError(f"Unsupported dynamic field {name}")
+                yield name, data
+        if next(remaining, None) is not None:
+            raise ValueError("Extra fragment")
 
-    def text(self, value):
-        cursor = 0
-        for match in BUTTON.finditer(value):
-            self.run(value[cursor : match.start()])
-            self.native(bytes([self.buttons[match.group()]]), 14, 1)
-            cursor = match.end()
-        self.run(value[cursor:])
-
-    def run(self, value):
-        if not value:
-            return
-        im = raster(value, self.family)
-        for j, tile in enumerate(strips(im)):
-            self.add(self.x - 12 * (j + 1), tile)
-        self.x -= math.ceil(im.width * 0.75)
-        if self.x < 52:
-            raise ValueError(f"Line too long by {52 - self.x}px. Shorten {value!r}")
+    def layout(self, line, right, left, choice, centered=False):
+        fixed = sum(FIELDS.get(key, (0, 0))[0] for key, _ in line)
+        widths = [math.ceil(im.width * 0.75) for key, im in line if key == "ink"]
+        room = right - left - fixed
+        total = sum(widths)
+        if room < 0 or total * 0.74 > room:
+            raise ValueError(f"Line too long by {total - room}px at normal size")
+        if total > room:
+            self.adjustments.append((total, room))
+            widths = [max(1, math.floor(w * room / total)) for w in widths]
+        used = fixed + sum(widths)
+        if choice:
+            right = left + used  # keep the answer beside the native cursor at X=48
+        if centered:
+            right = 160 + used // 2
+        widths = iter(widths)
+        for key, data in line:
+            if key == "ink":
+                width = next(widths)
+                if width * 4 < data.width * 3:
+                    data = data.resize((width * 4 // 3, 16), Image.Resampling.LANCZOS)
+                for j, tile in enumerate(strips(data)):
+                    self.add(right - 12 * (j + 1), tile)
+                right -= width
+            elif key in FIELDS:
+                width, count = FIELDS[key]
+                right -= width
+                self.add(right - 9, bytes(128))
+                self.output.extend(data)
+                self.slots += count
+                self.decoded += count
+            else:
+                self.output.extend(data)
+                self.decoded += data[1] if key == "SHIFT" else len(data)
+                if key == "TEXT_SPEED":
+                    self.decoded += 1
+        if self.slots > 120 or self.decoded >= 200:
+            raise ValueError("Page exceeds native font or message buffer")
 
     def compile(self, raw, translated, narration=False):
         self.output = bytearray(raw[:11])
         self.slots = self.decoded = 0
-        right = 232 if narration else 258
-        self.x = right
-        remaining = iter(translated)
-        for name, data in records(raw, self.decoder.control_codes):
-            if name == "TEXT":
-                self.text(next(remaining))
-            elif name == "NAME":
-                self.native(data, 79, 8)
-            else:
-                if data[0] not in {
-                    *range(9),
-                    0x0A,
-                    *range(0x10, 0x20),
-                    0xBF,
-                    0xC2,
-                    0xC3,
-                }:
-                    raise ValueError(f"Unsupported dynamic field {name}")
-                self.output.extend(data)
-                self.decoded += data[1] if name == "SHIFT" else len(data)
+        choice = False
+        line = []
+        for name, data in self.parts(raw, translated):
             if name in {"TWO_CHOICE", "THREE_CHOICE"}:
-                # The engine draws the cursor at X=48, left of short answers.
-                right = self.x = 91
-            if name == "TEXT_SPEED":
-                self.decoded += 1
-            if self.slots > 120 or self.decoded >= 200:
-                raise ValueError("Page exceeds native font or message buffer")
-            if name in {
-                "NEWLINE",
-                "CARRIAGE_RETURN",
-                "BOX_BREAK",
-                "BOX_BREAK2",
-                "BOX_BREAK_DELAYED",
-            }:
-                self.x = right
+                choice = True
+            line.append((name, data))
+            if name in BREAKS or name == "END":
+                left = 68 if choice else (80 if raw[2] != 0xFE else 52)
+                self.layout(line, 232 if narration else 258, left, choice)
+                line = []
             if name.startswith("BOX_BREAK"):
                 self.slots = self.decoded = 0
-                right = self.x = 232 if narration else 258
-        if next(remaining, None) is not None or len(self.output) > 1280:
-            raise ValueError("Invalid fragment count or message exceeds 1280 bytes")
+                choice = False
+        return self.finish()
+
+    def credits(self, raw, translated, decoder):
+        self.output = bytearray()
+        self.slots = self.decoded = 0
+        remaining = iter(translated)
+        for name, data in records(raw, decoder.control_codes, start_at=0):
+            if name == "TEXT":
+                text = next(remaining, None)
+                if text is None:
+                    raise ValueError("Missing credit fragment")
+                self.layout(
+                    [("ink", raster(text, self.family))], 288, 32, False, centered=True
+                )
+            elif name in {
+                "SHIFT",
+                "QUICKTEXT_ENABLE",
+                "QUICKTEXT_DISABLE",
+                "NEWLINE",
+                "END",
+                "PERSISTENT",
+                "FADE2",
+            }:
+                self.output.extend(data)
+                self.decoded += len(data)
+            else:
+                raise ValueError(f"Unexpected credit command {name}")
+        if next(remaining, None) is not None or self.decoded >= 200:
+            raise ValueError("Invalid credit length")
+        return self.finish()
+
+    def finish(self):
+        if len(self.output) > 1280:
+            raise ValueError("Message exceeds 1280 bytes")
         return bytes(self.output).ljust((len(self.output) + 3) & ~3, b"\0")

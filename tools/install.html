@@ -70,16 +70,18 @@ function apply(source, patch) {
     const n=next();
     return Math.floor(n/2)*(n%2 ? -1 : 1);
   }
-  if (next() !== size || next() !== size) fail();
+  if (next() !== size) fail();
+  const target=next();
+  if (target!==size && target!==size*2) fail();
   const meta=next();
   pos+=meta;
-  const out=new Uint8Array(size);
+  const out=new Uint8Array(target);
   let dst=0, sr=0, tr=0;
   while (pos<end) {
     const cmd=next(), len=Math.floor(cmd/4)+1;
-    if (dst+len>size) fail();
+    if (dst+len>target) fail();
     switch (cmd%4) {
-      case 0: out.set(source.subarray(dst,dst+len),dst); break;
+      case 0: if (dst+len>size) fail(); out.set(source.subarray(dst,dst+len),dst); break;
       case 1:
         if (pos+len>end) fail();
         out.set(patch.subarray(pos,pos+len),dst); pos+=len; break;
@@ -94,7 +96,7 @@ function apply(source, patch) {
     }
     dst+=len;
   }
-  if (dst!==size || pos!==end || crc(out)!==view.getUint32(end+4,true)) fail();
+  if (dst!==target || pos!==end || crc(out)!==view.getUint32(end+4,true)) fail();
   return out;
 }
 const el = id => document.getElementById(id);
@@ -111,7 +113,7 @@ go.onclick=async () => {
   rom.disabled=patch.disabled=go.disabled=true;
   message.textContent="در حال بررسی فایل‌ها…";
   try {
-    if (rom.files[0].size!==0x2000000 || patch.files[0].size>0x2000000) throw Error("اندازهٔ فایل‌ها را بررسی کن.");
+    if (rom.files[0].size!==0x2000000 || patch.files[0].size>0x4400000) throw Error("اندازهٔ فایل‌ها را بررسی کن.");
     const read=async input => new Uint8Array(await input.files[0].arrayBuffer());
     const out=apply(await read(rom),await read(patch));
     download.href=URL.createObjectURL(new Blob([out],{type:"application/octet-stream"}));

@@ -56,7 +56,44 @@ class TestRender(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c.compile(bytes(11) + b"a\xbf", ["جنگل " * 50])
             with self.assertRaisesRegex(ValueError, "Unsupported"):
-                c.compile(bytes(11) + b"\x0d\xbf", [])
+                c.compile(bytes(11) + b"\xf1\xbf", [])
+
+    def test_all_atlas_banks(self):
+        compiler = Compiler("vazirmatn", self.decoder)
+        compiler.output = bytearray()
+        compiler.slots = compiler.decoded = 0
+        for n in (0, 65535, 65536, 131072, 262143):
+            compiler.tiles = {b"test": n}
+            compiler.add(50, b"test")
+            marker, x, low = struct.unpack(">BBH", compiler.output[-4:])
+            self.assertEqual(((marker - 128) << 16 | low, x), (n, 18))
+        compiler.tiles = {b"test": 262144}
+        with self.assertRaises(ValueError):
+            compiler.add(50, b"test")
+
+    def test_growth(self):
+        cart = object.__new__(Cartridge)
+        cart.spaces = []
+        cart.image = bytearray(32 << 20)
+        self.assertEqual(cart.allocate(1024), 32 << 20)
+        self.assertEqual(len(cart.image), 64 << 20)
+        self.assertEqual(cart.allocate(1024), (32 << 20) + 1024)
+        with self.assertRaises(ValueError):
+            cart.allocate(32 << 20)
+
+    def test_fields_and_credits(self):
+        c = Compiler("vazirmatn", self.decoder)
+        for token in [0x16, 0xD4, 0x0D, 0xCD, 0xC8, 0xCC]:
+            data = c.compile(bytes(11) + bytes([token, 191]), [])
+            self.assertEqual(data[15:17], bytes([token, 191]))
+        if FONTS["vazirmatn"].is_file():
+            data = c.credits(
+                b"\x08\x06\x40abc\x09\x11\x00\x02\x02",
+                ["ABC"],
+                msgdis.MessageDecoderCredits(),
+            )
+            self.assertTrue(data.startswith(b"\x08\x06\x40\x80"))
+            self.assertIn(b"\x09\x11\x00\x02\x02", data)
 
     def test_archive_repack(self):
         a = bytes(crunch64.yaz0.compress(bytes(1024)))
@@ -68,7 +105,7 @@ class TestRender(unittest.TestCase):
 
 def messages(cart):
     data = cart.segment(31)
-    bank = cart.segment(-2 if cart.dma[-1].vrom_start == ATLAS else 29)
+    bank = cart.segment(-2 if cart.dma[-2].vrom_start == BANK else 29)
     offset = 0x801C6B98 - CODE
     for _ in range(4588):
         mid, ptr, nxt = struct.unpack_from(">H2xI4xI", data, offset)
@@ -76,11 +113,20 @@ def messages(cart):
         offset += 8
 
 
-@unittest.skipUnless(
-    (ROOT / "private/preview-01/SHA256SUMS").is_file(), "No local preview-01"
-)
 class TestPreview(unittest.TestCase):
+    @unittest.skipUnless(
+        (ROOT / "private/preview-01/SHA256SUMS").is_file(), "No local preview-01"
+    )
     def test_release(self):
+        self.verify_pilot("preview-01", 0x03900000)
+
+    @unittest.skipUnless(
+        (ROOT / "private/preview-02/SHA256SUMS").is_file(), "No local preview-02"
+    )
+    def test_preview_02(self):
+        self.verify_pilot("preview-02", ATLAS)
+
+    def verify_pilot(self, directory, atlas):
         from buildtools import dmadata
 
         config = version_config.load_version_config("n64-us")
@@ -96,14 +142,14 @@ class TestPreview(unittest.TestCase):
         }
         self.assertEqual(len(expected), 47)
         for family in FONTS:
-            data = (ROOT / f"private/preview-01/MM-FA-Redux-{family}.z64").read_bytes()
+            data = (ROOT / f"private/{directory}/MM-FA-Redux-{family}.z64").read_bytes()
             self.assertEqual(len(data), len(base))
             self.assertEqual(assembled_crc(data), struct.unpack_from(">II", data, 16))
             self.assertEqual(redux_settings(base), redux_settings(data))
             cart = Cartridge(base, config)
             cart.image = data
             cart.dma = dmadata.read_dmadata(memoryview(data), config.dmadata_start)
-            self.assertEqual([e.vrom_start for e in cart.dma[-2:]], [BANK, ATLAS])
+            self.assertEqual([e.vrom_start for e in cart.dma[-2:]], [BANK, atlas])
             ranges = sorted(
                 (e.rom_start, e.rom_end or e.rom_start + e.vrom_end - e.vrom_start)
                 for e in cart.dma
