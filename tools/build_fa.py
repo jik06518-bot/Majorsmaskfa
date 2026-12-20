@@ -13,6 +13,7 @@ import ipl3checksum
 
 from extract_messages import (PROJECT, MM_SOURCE, VERSION, REDUX_MD5, decode_tables,
                               extract_segments, load_rom, write_translation_source)
+from native_ui import patch_ui, patch_names
 from rtl import Compiler, FONTS, REF
 from translation_batches import check, read_json
 
@@ -156,6 +157,10 @@ def build(args, scratch):
     cart.replace(29, bank)
     cart.replace(len(cart.dma) - 1, payload)
     print(f"{len(translations)} messages, {len(compiler.tiles)} tiles, {len(bank)} bytes")
+    if args.ui:
+        patch_ui(cart, read_json(args.ui), args.font)
+    if args.names:
+        patch_names(cart, read_json(args.names), args.font)
     return cart.finish(b"".join(compiler.tiles))
 
 
@@ -164,6 +169,8 @@ def main():
     parser.add_argument("redux", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("inputs", nargs="+", type=Path)
+    parser.add_argument("--ui", type=Path)
+    parser.add_argument("--names", type=Path)
     parser.add_argument("--font", choices=FONTS, default="vazirmatn")
     parser.add_argument("--armips", type=Path, default=REF / "armips-build/armips")
     args = parser.parse_args()

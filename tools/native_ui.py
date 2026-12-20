@@ -1,0 +1,135 @@
+"""Rebuild English UI textures in the existing N64 IA4, IA8, IA16 and I4 slots."""
+
+from xml.etree import ElementTree
+
+from PIL import Image, ImageChops, ImageFilter
+
+from extract_messages import MM_SOURCE
+from rtl import pack4, raster
+
+
+def label(text, family, width, height, margin):
+    ink = raster(text, family, 16)
+    ink = ink.crop(ink.getbbox())
+    scale = min(1, (width - 2 * margin) / ink.width, (height - 2 * margin) / ink.height)
+    if scale < 1:
+        ink = ink.resize((round(ink.width * scale), round(ink.height * scale)), Image.Resampling.LANCZOS)
+    mask = Image.new("L", (width, height))
+    mask.paste(ink, ((width - ink.width) // 2, (height - ink.height) // 2))
+    return mask
+
+
+def encode(mask, fmt):
+    values = mask.tobytes()
+    if fmt == "i4":
+        return pack4(v >> 4 for v in values)
+    # The vanilla menus tint the white letters and expect an embedded black edge.
+    alpha = mask.filter(ImageFilter.MaxFilter(3)).tobytes()
+    if fmt == "ia8":
+        return bytes((v & 0xF0) | (a >> 4) for v, a in zip(values, alpha))
+    if fmt == "ia4":
+        return pack4(((min(255, v * 3 // 2) >> 5) * 2 + 1) if a >= 72 else 0
+                     for v, a in zip(values, alpha))
+    raise ValueError(f"Unknown texture format {fmt}")
+
+
+def button(original, mask):
+    """Preserve the bevel and alpha. Keep the centre brighter than the black label."""
+    w, h = mask.size
+    result = bytearray(original)
+    shadow = ImageChops.offset(mask, 1, 1)
+    for y in range(2, h - 2):
+        for x in range(4, w - 4):
+            grey = 165 + round(57 * (1 - abs(x * 2 / w - 1)))
+            grey += round((255 - grey) * shadow.getpixel((x, y)) / 255)
+            result[(y * w + x) * 2] = round(grey * (1 - mask.getpixel((x, y)) / 255))
+    return result
+
+
+def heading(data, textures, key, text, family):
+    # Rebuild the title band only. Long English headings straddle three tiles.
+    columns = [i for i in range(3) if f"{key}_{i}_0" in textures]
+    w = 80 * len(columns)
+    mask = label(text, family, w, 16, 1)
+    for col, idx in enumerate(columns):
+        offset, _, _, _ = textures[f"{key}_{idx}_0"]
+        for y in range(3, 19):
+            for x in range(80):
+                screen = col * 80 + x
+                radius = 33 if w == 80 else 57
+                if abs(screen - w // 2) > radius:
+                    continue
+                pos = offset + y * 80 + x
+                # Continue the menu's horizontal metallic gradient across the label.
+                luminosity = 244 - abs(screen - w // 2) - ((x * 7 + y * 11) % 17)
+                grey = round(luminosity * (1 - mask.getpixel((screen, y - 3)) / 255))
+                data[pos] = (grey & 0xF0) | (data[pos] & 15)
+
+
+def patch_ui(cart, labels, family):
+    for directory, name in (("misc", "title_static"), ("interface", "do_action_static"),
+                            ("interface", "icon_item_jpn_static")):
+        index = cart.names.index(name)
+        data = cart.segment(index)
+        tree = ElementTree.parse(MM_SOURCE / "assets/xml" / directory / f"{name}.xml")
+        textures = {
+            node.get("OutName").removesuffix("_eng"): (
+                int(node.get("Offset"), 16), int(node.get("Width")),
+                int(node.get("Height")), node.get("Format"))
+            for node in tree.iter("Texture") if node.get("OutName", "").endswith("_eng")
+        }
+        for key, text in labels[name].items():
+            offset, width, height, fmt = textures[key]
+            if fmt == "ia16":
+                mask = label(text, family, width - 8, height, 2)
+                full = Image.new("L", (width, height))
+                full.paste(mask, (4, 0))
+                buf = button(data[offset:offset + 2 * width * height], full)
+            else:
+                buf = encode(label(text, family, width, height, 1), fmt)
+            if offset + len(buf) > len(data):
+                raise ValueError(f"{key} exceeds {name}")
+            data[offset:offset + len(buf)] = buf
+        if name == "icon_item_jpn_static":
+            for key, text in labels["headings"].items():
+                heading(data, textures, key, text, family)
+        cart.replace(index, data)
+    print(f"UI: {sum(map(len, labels.values()))} labels")
+
+
+def name_archive(original, rows, family):
+    """CmpDma uses byte offsets and independent Yaz0 streams, not a single texture bank."""
+    import struct
+    import crunch64
+
+    header, = struct.unpack_from(">I", original)
+    count = header // 4 - 1
+    offsets = [0, *struct.unpack_from(f">{count}I", original, 4)]
+    if not set(rows) <= {str(k) for k in range(count)}:
+        raise ValueError("Invalid name index")
+    data = bytearray(header)
+    struct.pack_into(">I", data, 0, header)
+    for i, offset in enumerate(offsets[:-1]):
+        # Redux interchanges two indices. Adjacent pointers aren't always ordered.
+        src = original[header + offset:]
+        if not src.startswith(b"Yaz0"):
+            raise ValueError("Bad compressed name")
+        if str(i) in rows:
+            raw = encode(label(rows[str(i)], family, 128, 16, 1), "ia4")
+        else:
+            raw = bytes(crunch64.yaz0.decompress(bytes(src)))
+        if len(raw) != 0x400:
+            raise ValueError("Unexpected name size")
+        stream = bytes(crunch64.yaz0.compress(raw))
+        data.extend(stream.ljust((len(stream) + 15) & ~15, b"\0"))
+        struct.pack_into(">I", data, 4 * (i + 1), len(data) - header)
+    if len(data) > len(original):
+        raise ValueError(f"Name archive exceeds original by {len(data) - len(original)}")
+    return data.ljust(len(original), b"\0")
+
+
+def patch_names(cart, labels, family):
+    for name in ("item_name_static", "map_name_static"):
+        index = cart.names.index(name)
+        cart.replace(index, name_archive(cart.segment(index), labels[name], family))
+        print(f"{name}: {len(labels[name])} names")
