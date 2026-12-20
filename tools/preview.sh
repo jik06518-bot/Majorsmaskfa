@@ -19,6 +19,7 @@ for font in vazirmatn arad; do
     "$py" tools/build_fa.py "$redux" "$out.z64" \
         "$@" \
         --ui translations/ui.json --names translations/names.json \
+        --menus translations/menu-extra.json --plus equip transform read camera map wallet \
         --contrast --spaced-alarm --font "$font"
     "$py" tools/verify_build.py "$out.z64"
     "$py" tools/inspect_ui.py "$out.z64" "$out-ui.png"

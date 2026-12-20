@@ -2,7 +2,7 @@
 
 از [فهرست مرجع](https://github.com/jik06518-bot/Ootbugfix/blob/0977c9a2bac7c0d8d73982161d5a6be9dfe575cc/PRIORITIES.md) تعداد 117 شناسه بررسی شد. عنوان‌های [صف اوکارینا](https://github.com/jik06518-bot/Ootbugfix/blob/0977c9a2bac7c0d8d73982161d5a6be9dfe575cc/QUEUE.md) در 90 مورد ملاک نام‌گذاری‌اند. شماره‌ها به پروژهٔ اوکارینا ارجاع دارند. گروه‌بندی و ترتیب زیر برای Majora’s Mask پیشنهاد شده است.
 
-کادر پررنگ و کاهش دفعات هشدار جان از [Plus](https://github.com/jik06518-bot/Ootbugfix/blob/0977c9a2bac7c0d8d73982161d5a6be9dfe575cc/PLUS.md) در هر دو پچ آزمایشی فعال‌اند. [راهنمای ساخت](preview.fa.md) و [جدول Redux](base.fa.md) جزئیات را دارند. موارد پیشنهادی این صفحه هنوز وارد پچ نشده‌اند.
+کادر پررنگ و کاهش دفعات هشدار جان از [Plus](https://github.com/jik06518-bot/Ootbugfix/blob/0977c9a2bac7c0d8d73982161d5a6be9dfe575cc/PLUS.md) در هر دو پچ آزمایشی فعال‌اند. [راهنمای ساخت](preview.fa.md) و [جدول Redux](base.fa.md) جزئیات را دارند. این فهرست پیشنهادهای اولیه را نگه می‌دارد. برای موارد اجراشده و محدودهٔ هر گزینه [گزارش نسخهٔ ۰۵](plus.fa.md) را ببینید.
 
 برای مصرف کمتر توکن، فقط یک ردیف مرتبط و بخش متناظر سورس را بخوانید. برای بازسازی این فهرست ابزار tools/upgrade_index.py را اجرا کنید.
 

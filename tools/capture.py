@@ -4,6 +4,7 @@ import argparse
 import ctypes as C
 import json
 import pathlib
+import statistics
 import time
 
 from PIL import Image
@@ -72,6 +73,8 @@ options = {
     b"parallel-n64-angrylion-sync": b"Low",
     b"parallel-n64-pak1": b"memory",
 }
+samples = []
+frame_times = []
 fmt = 0
 frame = 0
 keys = 0
@@ -131,6 +134,8 @@ def video(ptr, w, h, pitch):
     if (w, h) == (640, 240):
         im = im.resize((640, 480), Image.Resampling.BILINEAR)
     im.save(folder / f"{frame:05}.png")
+    lo, hi = im.convert("L").getextrema()
+    samples.append({"frame": frame, "range": hi - lo, "near_blank": hi - lo <= 8})
 
 
 @C.CFUNCTYPE(None, C.c_int16, C.c_int16)
@@ -230,7 +235,9 @@ for frame in range(args.frames + 1):
                 stick = directions[button]
         elif 0 <= frame - f <= 18:
             keys |= 1 << button
+    t0 = time.perf_counter()
     core.retro_run()
+    frame_times.append((time.perf_counter() - t0) * 1000)
     if frame % 240 == 0:
         print(frame, round(time.monotonic() - start, 1), flush=True)
 if args.save_out:
@@ -238,3 +245,25 @@ if args.save_out:
         file.write(C.string_at(*save_ram()))
 core.retro_unload_game()
 core.retro_deinit()
+# Record frontend cost, not the game's internal frame rate. Leave screenshot
+# encoding and startup out of the steady-state timing sample.
+times = [dt for i, dt in enumerate(frame_times) if i >= 120 and i % args.every]
+report = {
+    "image": rom.name,
+    "core": args.core.name,
+    "frame_calls": len(frame_times),
+    "sample_period": args.every,
+    "samples": samples,
+}
+if times:
+    report["host_ms_per_call"] = {
+        "n": len(times),
+        "mean": round(statistics.mean(times), 3),
+        "median": round(statistics.median(times), 3),
+        "p95": round(sorted(times)[int(0.95 * (len(times) - 1))], 3),
+    }
+(folder / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+if not samples or (args.frames >= 720 and all(x["near_blank"] for x in samples)):
+    raise RuntimeError(
+        "No visible image sampled; review frame interval and video backend"
+    )

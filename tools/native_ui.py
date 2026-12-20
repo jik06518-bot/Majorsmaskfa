@@ -70,7 +70,7 @@ def heading(data, textures, key, text, family):
                 data[pos] = (grey & 0xF0) | (data[pos] & 15)
 
 
-def patch_ui(cart, labels, family):
+def patch_ui(cart, labels, family, extra=None):
     for directory, name in (
         ("misc", "title_static"),
         ("interface", "do_action_static"),
@@ -105,7 +105,9 @@ def patch_ui(cart, labels, family):
             for key, text in labels["headings"].items():
                 heading(data, textures, key, text, family)
         cart.replace(index, data)
-    patch_calendar(cart, labels["title_static"], family)
+    patch_calendar(cart, labels["title_static"], family, extra)
+    if extra:
+        patch_extra(cart, labels["title_static"], extra, family)
     print(f"UI: {sum(map(len, labels.values()))} labels")
 
 
@@ -150,7 +152,7 @@ def patch_names(cart, labels, family):
         print(f"{name}: {len(labels[name])} names")
 
 
-def patch_calendar(cart, labels, family):
+def patch_calendar(cart, labels, family, extra=None):
     """Reuse the existing day labels in the three-day clock and the notebook."""
     from player_names import numeral
 
@@ -185,6 +187,12 @@ def patch_calendar(cart, labels, family):
                 row.paste(label(labels[key], family, width, 22, 1), (0, 0))
                 write("bombers_notebook_day_" + day + "_eng", row, "ia8")
         if name == "schedule_static":
+            if extra:
+                write(
+                    "bombers_notebook_time_of_day_eng",
+                    large_label(extra["clock"], family, 96, 20, 18),
+                    "i4",
+                )
             # Use the per-digit advance from z_play_hireso.c.
             for i, advance in enumerate((13, 8, 12, 13, 14, 13, 12, 12, 13, 12)):
                 digit = Image.new("L", (16, 17))
@@ -192,3 +200,69 @@ def patch_calendar(cart, labels, family):
                 write(f"bombers_notebook_digit_{i}", digit, "i4")
             write("bombers_notebook_1800", label("۱۸:۰۰", family, 48, 11, 1), "ia4")
         cart.replace(idx, data)
+
+
+def large_label(text, family, w, h, size):
+    """Render a connected line before cutting at the original tile boundaries."""
+    from PIL import ImageDraw
+    from rtl import RTL, face
+
+    font = face(family, size)
+    l, t, r, b = font.getbbox(text, **RTL)
+    im = Image.new("L", (r - l, b - t))
+    ImageDraw.Draw(im).text((-l, -t), text, font=font, fill=255, **RTL)
+    im = im.crop(im.getbbox())
+    scale = min(1, (w - 4) / im.width, (h - 3) / im.height)
+    if scale < 1:
+        im = im.resize(
+            (round(im.width * scale), round(im.height * scale)),
+            Image.Resampling.LANCZOS,
+        )
+    out = Image.new("L", (w, h))
+    out.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+    return out
+
+
+def patch_extra(cart, titles, extra, family):
+    # The blank slot is transparent. Preserve the 1F border and rebuild the face.
+    floors = cart.segment(11)
+    template = bytes(floors[0x180:0x300])
+    for i in range(16):
+        digit = chr(0x6F1 + i % 8)
+        text = ("ز" if i >= 8 else "ط") + digit
+        mask = label(text, family, 20, 10, 0)
+        buf = bytearray(template)
+        for y in range(mask.height):
+            for x in range(mask.width):
+                pos = (y + 2) * 24 + x + 2
+                lum = 12 if y < 5 else 11
+                buf[pos] = (round(lum * (255 - mask.getpixel((x, y))) / 255) << 4) | (
+                    buf[pos] & 15
+                )
+        off = (i + 1) * 0x180
+        floors[off : off + 0x180] = buf
+    cart.replace(11, floors)
+    game = cart.segment(12)
+    header = large_label(extra["game_over"], family, 192, 32, 31)
+    for i in range(3):
+        part = header.crop((64 * i, 0, 64 * (i + 1), 32))
+        game[i * 2048 : (i + 1) * 2048] = encode(part, "ia8")
+    game[0x2980:0x3300] = encode(label(extra["continue"], family, 152, 16, 1), "ia8")
+    cart.replace(12, game)
+    day = cart.segment(1128)
+    for i, key in enumerate(("first_day", "second_day", "final_day", "new_day")):
+        text = titles[key] if key != "new_day" else extra[key]
+        row = Image.new("L", (256, 64))
+        row.paste(large_label(extra["dawn"], family, 256, 26, 23), (0, 0))
+        row.paste(large_label(text, family, 256, 38, 38), (0, 26))
+        for j in range(2):
+            pos = (2 * i + j) * 4096
+            day[pos : pos + 4096] = encode(
+                row.crop((128 * j, 0, 128 * j + 128, 64)), "i4"
+            )
+    for i, n in enumerate(("72", "48", "24")):
+        pos = 0x8000 + i * 0x900
+        day[pos : pos + 0x900] = encode(
+            large_label(extra[n], family, 144, 32, 20), "i4"
+        )
+    cart.replace(1128, day)

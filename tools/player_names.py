@@ -132,7 +132,7 @@ def numeral(family, digit, width, height):
     return out
 
 
-def install_digits(cart, family):
+def install_digits(cart, family, extra=None):
     font = cart.segment(28)
     for i in range(10):
         im = Image.new("L", (16, 16))
@@ -161,4 +161,8 @@ def install_digits(cart, family):
         found += 1
     if found != 30:
         raise ValueError("Unexpected digit count")
+    if extra:
+        from native_ui import encode, label
+
+        hud[0x2AE0:0x2BA0] = encode(label(extra["tatl"], family, 32, 12, 1), "ia4")
     cart.replace(1126, hud)

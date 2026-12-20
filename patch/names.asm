@@ -86,10 +86,12 @@ dialogueTexture:
     nop
 persianTexture:
     addiu s2, zero, 0x84
-    addiu a1, a1, -96
+    ; Font_LoadOrderedFont populated fontBuf when Message_Init ran.
+    ; Source is play + 0x4A70 + 0x7880 + visual glyph * 128.
     sll a1, a1, 7
-    lui t0, 0x0381
+    ori t0, zero, 0xC2F0
     addu a1, a1, t0
+    addu a1, a1, a0
     lui t1, 1
     addu t1, t1, a0
     lbu t2, 0x67F8(t1)
@@ -99,8 +101,18 @@ persianTexture:
     addu a0, a0, t3
     addu a0, a0, a2
     addiu a0, a0, 0x4A70
-    j 0x80080C90
-    addiu a2, zero, 128
+    addiu t4, a1, 128
+copyGlyph:
+    lw t5, 0(a1)
+    addiu a1, a1, 4
+    sw t5, 0(a0)
+    bne a1, t4, copyGlyph
+    addiu a0, a0, 4
+    jr ra
+    nop
+.if org() > 0x80757C00
+    .error "name copy overlaps credit code"
+.endif
 
 .org 0x80757C10
 entryChar:

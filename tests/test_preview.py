@@ -140,6 +140,12 @@ class TestPreview(unittest.TestCase):
     def test_preview_04(self):
         self.verify_pilot("preview-04", ATLAS)
 
+    @unittest.skipUnless(
+        (ROOT / "private/preview-05/SHA256SUMS").is_file(), "No local preview-05"
+    )
+    def test_preview_05(self):
+        self.verify_pilot("preview-05", ATLAS)
+
     def verify_pilot(self, directory, atlas):
         from buildtools import dmadata
 
@@ -173,6 +179,26 @@ class TestPreview(unittest.TestCase):
                 all(b <= c for (a, b), (c, d) in itertools.pairwise(ranges))
             )
             self.assertLessEqual(ranges[-1][-1], len(data))
+            if directory == "preview-05":
+                from inspect_ui import extra_samples
+
+                extra = dict(extra_samples(cart))
+                self.assertEqual(len(extra), 27)
+                for key, old in extra_samples(orig):
+                    self.assertTrue(extra[key].getbbox())
+                    self.assertNotEqual(extra[key].tobytes(), old.tobytes())
+                self.assertEqual(
+                    cart.segment(1544)[0x6540:0x6544], bytes.fromhex("98300000")
+                )
+                self.assertEqual(
+                    cart.segment(37)[0x6444:0x6448], bytes.fromhex("a424b3c8")
+                )
+                self.assertEqual(
+                    cart.segment(37)[0xADE0:0xADE4], bytes.fromhex("a438b608")
+                )
+                self.assertEqual(
+                    cart.segment(38)[0x27B64:0x27B68], bytes.fromhex("97020000")
+                )
             if directory == "preview-04":
                 from inspect_ui import calendar_samples
 
@@ -186,7 +212,7 @@ class TestPreview(unittest.TestCase):
                     self.assertNotEqual(image.tobytes(), old.tobytes())
                 self.assertEqual(cart.segment(23)[0x32B0:], orig.segment(23)[0x32B0:])
                 self.assertEqual(cart.segment(23)[:0x1F70], orig.segment(23)[:0x1F70])
-            if directory in ("preview-03", "preview-04"):
+            if directory in ("preview-03", "preview-04", "preview-05"):
                 from inspect_ui import samples
                 from player_names import LETTERS, SHORTCUTS, joins
 

@@ -40,7 +40,7 @@ def decode(raw, pos, w, h, fmt):
 
 
 def texture_index(name):
-    folder = "misc" if name == "title_static" else "interface"
+    folder = "misc" if name in ("title_static", "daytelop_static") else "interface"
     xml = ElementTree.parse(MM_SOURCE / "assets/xml" / folder / f"{name}.xml")
     return {
         t.get("OutName", "").removesuffix("_eng"): (
@@ -50,7 +50,15 @@ def texture_index(name):
             t.get("Format"),
         )
         for t in xml.iter("Texture")
-        if name in ("parameter_static", "schedule_static", "week_static")
+        if name
+        in (
+            "parameter_static",
+            "schedule_static",
+            "week_static",
+            "icon_item_gameover_static",
+            "daytelop_static",
+            "icon_item_dungeon_static",
+        )
         or t.get("OutName", "").endswith("_eng")
     }
 
@@ -122,6 +130,34 @@ def calendar_samples(cart):
     yield "bombers_notebook_digits", digits
 
 
+def extra_samples(cart):
+    def group(name):
+        data = cart.segment(cart.names.index(name))
+        index = texture_index(name)
+        return lambda key: decode(data, *index[key])
+
+    yield "time_of_day", group("schedule_static")("bombers_notebook_time_of_day")
+    yield "tatl", group("parameter_static")("tatl_c_up")
+    game = group("icon_item_gameover_static")
+    yield "continue", game("continue_playing_nes")
+    header = Image.new("RGBA", (192, 32))
+    for j in range(3):
+        header.paste(game(f"game_over_p{j + 1}"), (64 * j, 0))
+    yield "game_over", header
+    floor = group("icon_item_dungeon_static")
+    for j in range(1, 9):
+        for key in (f"{j}f", f"b{j}"):
+            yield key, floor(f"dungeon_map_{key}_button")
+    day = group("daytelop_static")
+    for key in ("first_day", "second_day", "final_day", "new_day"):
+        title = Image.new("RGBA", (256, 64))
+        for j, side in enumerate(("left", "right")):
+            title.paste(day(f"{key}_{side}_nes"), (128 * j, 0))
+        yield key, title
+    for hours in (72, 48, 24):
+        yield f"{hours}h", day(f"{hours}_hours_nes")
+
+
 def inspect(rom, output):
     sys.path.insert(0, str(MM_SOURCE / "tools"))
     from buildtools import dmadata
@@ -131,18 +167,22 @@ def inspect(rom, output):
     cart = Cartridge(load_rom(PROJECT / "private/redux.z64", REDUX_MD5), cfg)
     cart.image = rom.read_bytes()
     cart.dma = dmadata.read_dmadata(memoryview(cart.image), cfg.dmadata_start)
-    rows = [*samples(cart), *calendar_samples(cart)]
+    rows = [*samples(cart), *calendar_samples(cart), *extra_samples(cart)]
     canvas = Image.new("RGB", (4 * 520, ((len(rows) + 3) // 4) * 82), "#101824")
     draw = ImageDraw.Draw(canvas)
     font = ImageFont.load_default(size=15)
     for i, (key, im) in enumerate(rows):
-        if not im.getbbox() or im.width > 250 or im.height > 28:
+        if not im.getbbox() or im.width > 256 or im.height > 64:
             raise ValueError(f"Check {key}, {im.size}")
         x, y = (i % 4) * 520, (i // 4) * 82
         draw.rounded_rectangle((x + 3, y + 3, x + 515, y + 79), 6, fill="#253548")
         draw.text((x + 18, y + 6), key, fill="#9bd1e7", font=font)
-        view = im.resize((im.width * 2, im.height * 2), Image.Resampling.NEAREST)
-        canvas.paste(view, (x + 260 - im.width, y + 51 - im.height), view)
+        scale = min(2, 52 / im.height)
+        view = im.resize(
+            (round(im.width * scale), round(im.height * scale)),
+            Image.Resampling.NEAREST,
+        )
+        canvas.paste(view, (x + 260 - view.width // 2, y + 51 - view.height // 2), view)
     with output.open("xb") as file:
         canvas.save(file, format="PNG")
     print(output, len(rows), "samples")

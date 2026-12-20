@@ -22,6 +22,7 @@ from extract_messages import (
 )
 from native_ui import patch_names, patch_ui
 from player_names import install_digits, install_names
+from plus import OPTIONS, install_plus
 from rtl import FONTS, REF, Compiler
 from translation_batches import check, read_json
 
@@ -276,15 +277,18 @@ def build(args, scratch):
             compiler,
             msgdis.MessageDecoderCredits(),
         )
+    if args.plus:
+        install_plus(cart, code, payload, scratch, args.armips.resolve(), args.plus)
     install_names(cart, code, payload, args.font)
-    install_digits(cart, args.font)
+    extra = read_json(args.menus) if args.menus else None
+    install_digits(cart, args.font, extra)
     cart.replace(31, code)
     cart.replace(len(cart.dma) - 1, payload)
     print(
         f"{len(translations)} messages, {len(compiler.tiles)} tiles, {len(bank)} bytes"
     )
     if args.ui:
-        patch_ui(cart, read_json(args.ui), args.font)
+        patch_ui(cart, read_json(args.ui), args.font, extra)
     if args.names:
         patch_names(cart, read_json(args.names), args.font)
     return cart.finish(bank, b"".join(compiler.tiles), staff)
@@ -295,13 +299,17 @@ def main():
     parser.add_argument("redux", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("inputs", nargs="+", type=Path)
+    parser.add_argument("--plus", nargs="+", choices=OPTIONS, default=[])
     parser.add_argument("--contrast", action="store_true")
     parser.add_argument("--spaced-alarm", action="store_true")
+    parser.add_argument("--menus", type=Path)
     parser.add_argument("--ui", type=Path)
     parser.add_argument("--names", type=Path)
     parser.add_argument("--font", choices=FONTS, default="vazirmatn")
     parser.add_argument("--armips", type=Path, default=REF / "armips-build/armips")
     args = parser.parse_args()
+    if args.menus and not args.ui:
+        parser.error("--menus requires --ui")
     with TemporaryDirectory(dir=PROJECT / "private") as temp:
         image = build(args, Path(temp))
     with args.output.open("xb") as file:
