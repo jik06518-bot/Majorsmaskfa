@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>نصب فارسی ماجوراز ماسک</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;min-height:100vh;place-items:center;background:radial-gradient(ellipse at top,#163a3c,#0a171e 70%);font:16px/1.9 Tahoma,Arial,sans-serif;color:#f7f1df}
+main{width:min(92vw,550px);padding:clamp(20px,5vw,36px);background:#10242c;border:1px solid #446067;border-radius:20px;box-shadow:0 20px 60px #03101666}
+small{display:block;color:#dbb975;letter-spacing:2px;text-align:right;font:600 12px monospace}
+h1{font-size:clamp(21px,5vw,29px);margin:8px 0}p{color:#c8d6d5;margin:6px 0 16px}
+label{display:block;margin:14px 0}input,button,a{display:block;font:inherit;width:100%;border-radius:8px;padding:10px;border:1px solid #415961;margin-top:6px;color:inherit}
+input{direction:ltr;background:#091c24;font-size:13px}input::file-selector-button{border:0;border-radius:4px;padding:6px 10px;margin-right:8px}
+button,a{background:#efcc83;color:#13272e;font-weight:bold;text-align:center;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.5;cursor:default}a{background:#94e4c3}footer{color:#abc6c5;font-size:13px;margin-top:14px}
+[hidden]{display:none}output{color:#efcc83;display:block;margin-top:8px}
+</style>
+<main>
+<small dir="ltr">MM · FA &nbsp; / &nbsp; REDUX &nbsp; / &nbsp; N64</small>
+<h1>فارسی‌ساز ماجوراز ماسک</h1>
+<p>پیش‌نمایش با ۴۷ پیام و ۲۱۸ برچسب فارسی. فایل‌ها را از حالت فشرده خارج کن و یکی از دو پچ وزیرمتن یا آراد را انتخاب کن. هر دو شامل Redux هستند.</p>
+<label>۱. نسخهٔ اصلی آمریکا
+<input type="file" id="rom" accept=".z64,.v64,.n64"></label>
+<label>۲. پچ قلم دلخواه
+<input type="file" id="patch" accept=".bps"></label>
+<button id="go" disabled>ساخت نسخهٔ فارسی</button>
+<output id="message" aria-live="polite"></output>
+<a hidden id="download" download="MM-FA-Redux.z64">ذخیرهٔ بازی فارسی</a>
+<footer>همهٔ پردازش‌ها روی دستگاه تو انجام می‌شود. فایل اصلی دست‌نخورده می‌ماند. نسخهٔ Redux یا بازی پچ‌شده را به‌عنوان ورودی انتخاب نکن.</footer>
+</main>
+<script>
+"use strict";
+const table = Uint32Array.from({length:256}, (_, n) => {
+  for (let i=0; i<8; ++i) n = (n >>> 1) ^ ((n & 1) ? 0xedb88320 : 0);
+  return n >>> 0;
+});
+function crc(a) {
+  let n = 0xffffffff;
+  for (let i=0; i<a.length; ++i) n = (n >>> 8) ^ table[(n ^ a[i]) & 255];
+  return (~n) >>> 0;
+}
+function apply(source, patch) {
+  const size = 0x2000000;
+  if (source.length !== size) throw Error("حجم بازی اصلی باید ۳۲ مگابایت باشد.");
+  const flip = source[0] === 0x37 ? 1 : source[0] === 0x40 ? 3 : 0;
+  if (flip) for (let i=0; i<size; ++i) {
+    const j = i ^ flip;
+    if (i<j) { const t=source[i]; source[i]=source[j]; source[j]=t; }
+  }
+  if (crc(source) !== 0xb428d8a7) throw Error("فایل انتخابی با نسخهٔ اصلی آمریکا سازگار نیست.");
+  const end = patch.length - 12;
+  const fail = () => { throw Error("پچ نادرست یا ناقص است. فایل BPS داخل بسته را انتخاب کن."); };
+  const view = new DataView(patch.buffer,patch.byteOffset,patch.byteLength);
+  if (end < 7 || view.getUint32(0) !== 0x42505331 ||
+      view.getUint32(end,true) !== 0xb428d8a7 ||
+      view.getUint32(end+8,true) !== crc(patch.subarray(0,end+8))) fail();
+  let pos=4;
+  function next() {
+    let n=0, step=1;
+    while (pos<end && step<=2**35) {
+      const v=patch[pos++];
+      n+=(v&127)*step;
+      if (v&128) return n;
+      step*=128;
+      n+=step;
+    }
+    fail();
+  }
+  function delta() {
+    const n=next();
+    return Math.floor(n/2)*(n%2 ? -1 : 1);
+  }
+  if (next() !== size || next() !== size) fail();
+  const meta=next();
+  pos+=meta;
+  const out=new Uint8Array(size);
+  let dst=0, sr=0, tr=0;
+  while (pos<end) {
+    const cmd=next(), len=Math.floor(cmd/4)+1;
+    if (dst+len>size) fail();
+    switch (cmd%4) {
+      case 0: out.set(source.subarray(dst,dst+len),dst); break;
+      case 1:
+        if (pos+len>end) fail();
+        out.set(patch.subarray(pos,pos+len),dst); pos+=len; break;
+      case 2:
+        sr+=delta();
+        if (sr<0 || sr+len>size) fail();
+        out.set(source.subarray(sr,sr+len),dst); sr+=len; break;
+      case 3:
+        tr+=delta();
+        if (tr<0 || tr>=dst) fail();
+        for (let j=0; j<len; ++j) out[dst+j]=out[tr++];
+    }
+    dst+=len;
+  }
+  if (dst!==size || pos!==end || crc(out)!==view.getUint32(end+4,true)) fail();
+  return out;
+}
+const el = id => document.getElementById(id);
+const rom=el("rom"), patch=el("patch"), go=el("go"), download=el("download"), message=el("message");
+function reset() {
+  if (download.href) URL.revokeObjectURL(download.href);
+  download.hidden=true;
+  message.textContent="";
+  go.disabled=!(rom.files.length && patch.files.length);
+}
+rom.onchange=patch.onchange=reset;
+go.onclick=async () => {
+  reset();
+  rom.disabled=patch.disabled=go.disabled=true;
+  message.textContent="در حال بررسی فایل‌ها…";
+  try {
+    if (rom.files[0].size!==0x2000000 || patch.files[0].size>0x2000000) throw Error("اندازهٔ فایل‌ها را بررسی کن.");
+    const read=async input => new Uint8Array(await input.files[0].arrayBuffer());
+    const out=apply(await read(rom),await read(patch));
+    download.href=URL.createObjectURL(new Blob([out],{type:"application/octet-stream"}));
+    download.download=patch.files[0].name.replace(/\.bps$/i,"")+".z64";
+    download.hidden=false;
+    message.textContent="فایل بازی ساخته و بررسی شد.";
+  } catch (e) { message.textContent=e.message; }
+  finally {rom.disabled=patch.disabled=go.disabled=false;}
+};
+</script>
+</html>
