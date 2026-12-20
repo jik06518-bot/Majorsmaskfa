@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes as C
+import json
 import pathlib
 import time
 
@@ -19,7 +20,20 @@ parser.add_argument(
 )
 parser.add_argument("--frames", type=int, default=2800)
 parser.add_argument("--every", type=int, default=80)
+parser.add_argument(
+    "--keys",
+    type=Path,
+    help="Override input with JSON [[first_frame, joypad_button], ...]",
+)
+parser.add_argument(
+    "--save-in", type=Path, help="Restore an export made by this same core"
+)
+parser.add_argument(
+    "--save-out", type=Path, help="Export libretro save RAM to a new file"
+)
 args = parser.parse_args()
+if args.save_out and args.save_out.exists():
+    parser.error("Choose a new file for --save-out")
 if args.every < 1 or args.frames < 1:
     parser.error("Frame count and interval must be positive")
 core = C.CDLL(str(args.core.resolve()))
@@ -61,6 +75,7 @@ options = {
 fmt = 0
 frame = 0
 keys = 0
+stick = (0, 0)
 
 
 @C.CFUNCTYPE(C.c_bool, U, P)
@@ -135,6 +150,8 @@ def poll():
 
 @C.CFUNCTYPE(C.c_int16, U, U, U, U)
 def state(p, d, i, b):
+    if p == 0 and d == 5 and i == 0 and b in (0, 1):
+        return stick[b]
     if p == 0 and d == 1:
         return (keys >> b) & 1
     return 0
@@ -160,19 +177,64 @@ core.retro_load_game.restype = C.c_bool
 if not core.retro_load_game(C.byref(g)):
     raise RuntimeError("Core rejected the image")
 core.retro_set_controller_port_device(0, 1)
+core.retro_get_memory_size.restype = S
+core.retro_get_memory_data.restype = P
+
+
+def save_ram():
+    size = core.retro_get_memory_size(0)
+    data = core.retro_get_memory_data(0)
+    if not data or not 0 < size <= 16 * 1024 * 1024:
+        raise RuntimeError("Save RAM unavailable")
+    return data, size
+
+
+if args.save_in:
+    addr, size = save_ram()
+    saved = args.save_in.read_bytes()
+    if len(saved) != size:
+        raise ValueError(f"Expected {size} bytes of save RAM")
+    C.memmove(addr, saved, size)
 start = time.monotonic()
 # Controller IDs match this core's default layout (Start = 3, N64 A = 0).
 # Allow for slight variation in boot, name entry and file select timing.
 start_frames = [430, 570, 710, 1120, 1520, 1920]
 a_frames = [820, 920, 1020, 1220, 1320, 1420, 1620, 1720, 1820, 2020, 2120, 2220]
+events = [(f, 3) for f in start_frames] + [(f, 0) for f in a_frames]
+directions = {
+    "down": (0, 32767),
+    "up": (0, -32767),
+    "left": (-32767, 0),
+    "right": (32767, 0),
+}
+if args.keys:
+    events = json.loads(args.keys.read_text())
+    for f, button in events:
+        if (
+            type(f) is not int
+            or f < 0
+            or not (
+                type(button) is int
+                and 0 <= button < 16
+                or isinstance(button, str)
+                and button in directions
+            )
+        ):
+            parser.error("Invalid controller event")
 for frame in range(args.frames + 1):
     keys = 0
-    if any(0 <= frame - x <= 18 for x in start_frames):
-        keys = 1 << 3
-    if any(0 <= frame - x <= 18 for x in a_frames):
-        keys = 1
+    stick = (0, 0)
+    for f, button in events:
+        if button in directions:
+            if 0 <= frame - f < 6:
+                stick = directions[button]
+        elif 0 <= frame - f <= 18:
+            keys |= 1 << button
     core.retro_run()
     if frame % 240 == 0:
         print(frame, round(time.monotonic() - start, 1), flush=True)
+if args.save_out:
+    with args.save_out.open("xb") as file:
+        file.write(C.string_at(*save_ram()))
 core.retro_unload_game()
 core.retro_deinit()

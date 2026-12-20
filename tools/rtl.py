@@ -104,6 +104,7 @@ FIELDS = {
         for area in ("WOODFALL", "SNOWHEAD", "GREAT_BAY", "STONE_TOWER")
     },
     **{f"SPIDER_HOUSE_MASK_CODE_{i}": (10, 3) for i in range(1, 7)},
+    **{f"DEKU_PLAYGROUND_NAME_DAY_{i}": (96, 8) for i in range(1, 4)},
     **{f"HS_DEKU_PLAYGROUND_DAY_{i}": (68, 9) for i in range(1, 4)},
 }
 BREAKS = {"NEWLINE", "CARRIAGE_RETURN", "BOX_BREAK", "BOX_BREAK2", "BOX_BREAK_DELAYED"}

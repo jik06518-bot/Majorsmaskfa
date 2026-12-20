@@ -101,4 +101,5 @@ sound:
 drawCredits:
     b checkStrip
     lw t0, 0x48(sp)       ; character saved by Message_DrawTextCredits
+.include "names.asm"
 .close

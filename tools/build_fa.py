@@ -21,6 +21,7 @@ from extract_messages import (
     write_translation_source,
 )
 from native_ui import patch_names, patch_ui
+from player_names import install_digits, install_names
 from rtl import FONTS, REF, Compiler
 from translation_batches import check, read_json
 
@@ -90,9 +91,14 @@ def rewrite_credits(code, original, table, translations, compiler, decoder):
 
 
 def hooks(code, payload, scratch, armips, contrast, spaced_alarm, credits):
+    (scratch / "names.asm").write_bytes((PROJECT / "patch/names.asm").read_bytes())
     subprocess.run([armips, PROJECT / "patch/rtl.asm"], cwd=scratch, check=True)
     data = (scratch / "hooks.bin").read_bytes()
-    if not 256 < len(data) <= 0x500 or any(payload[0x7900:0x8000]):
+    if (
+        not 0x600 < len(data) <= 0x640
+        or any(data[0x500:0x600])
+        or any(payload[0x7900:0x8000])
+    ):
         raise ValueError("Unexpected Redux hook space")
     payload[0x7900 : 0x7900 + len(data)] = data
     edits = [
@@ -270,6 +276,8 @@ def build(args, scratch):
             compiler,
             msgdis.MessageDecoderCredits(),
         )
+    install_names(cart, code, payload, args.font)
+    install_digits(cart, args.font)
     cart.replace(31, code)
     cart.replace(len(cart.dma) - 1, payload)
     print(
