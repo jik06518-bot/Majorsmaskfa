@@ -32,6 +32,11 @@ parser.add_argument(
 parser.add_argument(
     "--save-out", type=Path, help="Export libretro save RAM to a new file"
 )
+parser.add_argument(
+    "--trace-masks",
+    action="store_true",
+    help="Sample the n64-us equipped mask in ParaLLEl df52ac4",
+)
 args = parser.parse_args()
 if args.save_out and args.save_out.exists():
     parser.error("Choose a new file for --save-out")
@@ -73,6 +78,10 @@ options = {
     b"parallel-n64-angrylion-sync": b"Low",
     b"parallel-n64-pak1": b"memory",
 }
+if args.trace_masks:
+    options[b"parallel-n64-angrylion-multithread"] = b"off"
+mask_trace = []
+c_stick = (0, 0)
 samples = []
 frame_times = []
 fmt = 0
@@ -157,6 +166,8 @@ def poll():
 def state(p, d, i, b):
     if p == 0 and d == 5 and i == 0 and b in (0, 1):
         return stick[b]
+    if p == 0 and d == 5 and i == 1 and b in (0, 1):
+        return c_stick[b]
     if p == 0 and d == 1:
         return (keys >> b) & 1
     return 0
@@ -212,6 +223,7 @@ directions = {
     "left": (-32767, 0),
     "right": (32767, 0),
 }
+c_buttons = {"c-" + key: value for key, value in directions.items()}
 if args.keys:
     events = json.loads(args.keys.read_text())
     for f, button in events:
@@ -222,22 +234,42 @@ if args.keys:
                 type(button) is int
                 and 0 <= button < 16
                 or isinstance(button, str)
-                and button in directions
+                and (button in directions or button in c_buttons)
             )
         ):
             parser.error("Invalid controller event")
 for frame in range(args.frames + 1):
     keys = 0
     stick = (0, 0)
+    c_stick = (0, 0)
     for f, button in events:
         if button in directions:
             if 0 <= frame - f < 6:
                 stick = directions[button]
+        elif button in c_buttons:
+            if 0 <= frame - f < 9:
+                c_stick = c_buttons[button]
         elif 0 <= frame - f <= 18:
             keys |= 1 << button
     t0 = time.perf_counter()
     core.retro_run()
     frame_times.append((time.perf_counter() - t0) * 1000)
+    if args.trace_masks and frame >= 600 and frame % 30 == 0:
+        # Retro system RAM. This core stores each big-endian RDRAM word reversed.
+        address = core.retro_get_memory_data(2)
+        if not address or core.retro_get_memory_size(2) < 0x1EF680:
+            raise RuntimeError("No accessible system RAM for the mask trace")
+
+        raw = C.string_at(address + 0x1EF670, 16)
+        header = b"".join(raw[i : i + 4][::-1] for i in range(0, 16, 4))
+        mask_trace.append(
+            {
+                "frame": frame,
+                "entrance": int.from_bytes(header[:4], "big"),
+                "equipped_mask": header[4],
+                "time": int.from_bytes(header[12:14], "big"),
+            }
+        )
     if frame % 240 == 0:
         print(frame, round(time.monotonic() - start, 1), flush=True)
 if args.save_out:
@@ -255,6 +287,8 @@ report = {
     "sample_period": args.every,
     "samples": samples,
 }
+if args.trace_masks:
+    report["mask_trace"] = mask_trace
 if times:
     report["host_ms_per_call"] = {
         "n": len(times),
