@@ -9,15 +9,16 @@ redux=private/redux.z64
 fonts=(vazirmatn arad)
 extra=()
 flags=()
-if [[ ${1:-} == --n64-0[78] ]]; then
+if [[ ${1:-} == --n64-0[789] ]]; then
     release=${1#--n64-}
     shift
     [[ $# == 2 ]] || { echo "Usage: $0 --n64-$release output-name merged.json" >&2; exit 2; }
     fonts=(arad)
     extra=(cbuttons wizrobe)
-    if [[ $release == 08 ]]; then
+    if [[ $release != 07 ]]; then
         extra+=(smooth)
         flags=(--compact --dynamic-fa)
+        if [[ $release == 09 ]]; then flags+=(--hub); fi
     fi
     "$py" tools/translation_batches.py check private/n64-us-redux-drive/translation-source.json "$2" --complete
 fi

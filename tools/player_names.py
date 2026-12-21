@@ -57,7 +57,7 @@ def apply_words(data, base, patches):
         struct.pack_into(">I", data, pos, replacement)
 
 
-def install_names(cart, code, payload, family):
+def install_names(cart, code, payload, family, hub=None):
     if len(LETTERS) != 39 or len(set(LETTERS)) != 39:
         raise ValueError("Invalid Persian keyboard")
     if any(payload[0x10000:0x14E00]) or any(payload[0x7F40:0x7FE7]):
@@ -109,6 +109,10 @@ def install_names(cart, code, payload, family):
             (0x80808E20, 0x00008825, jal(0x80757D50)),
         ],
     )
+    if hub:
+        from hub import menu_hook
+
+        menu_hook(overlay, hub)
     cart.replace(35, overlay)
 
 

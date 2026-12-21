@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 import crunch64
 import ipl3checksum
+from dynamic_fa import install_fields, warp_art
 from extract_messages import (
     MM_SOURCE,
     PROJECT,
@@ -20,7 +21,6 @@ from extract_messages import (
     load_rom,
     write_translation_source,
 )
-from dynamic_fa import install_fields, warp_art
 from native_ui import patch_names, patch_ui
 from player_names import install_digits, install_names
 from plus import OPTIONS, install_plus
@@ -262,6 +262,11 @@ def build(args, scratch):
     )
     compiler = Compiler(args.font, msgdis.MessageDecoderNES())
     compiler.localize_fields = args.dynamic_fa
+    if args.hub:
+        from hub import fit_lines
+
+        fit_lines(translations)
+        compiler.wide_lines = True
     bank = rewrite_messages(
         code,
         (scratch / "message_data_static").read_bytes(),
@@ -281,7 +286,12 @@ def build(args, scratch):
         )
     if args.plus:
         install_plus(cart, code, payload, scratch, args.armips.resolve(), args.plus)
-    install_names(cart, code, payload, args.font)
+    symbols = None
+    if args.hub:
+        from hub import install_hub
+
+        symbols = install_hub(cart, code, payload, scratch, args.font)
+    install_names(cart, code, payload, args.font, symbols)
     extra = read_json(args.menus) if args.menus else None
     install_digits(cart, args.font, extra)
     atlas = b"".join(compiler.tiles)
@@ -312,6 +322,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("inputs", nargs="+", type=Path)
     parser.add_argument("--plus", nargs="+", choices=OPTIONS, default=[])
+    parser.add_argument("--hub", action="store_true")
     parser.add_argument("--compact", action="store_true")
     parser.add_argument("--dynamic-fa", action="store_true")
     parser.add_argument("--contrast", action="store_true")
