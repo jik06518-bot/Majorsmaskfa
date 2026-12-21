@@ -45,7 +45,7 @@ MASK_ITEMS = (
 STONE = (0x45, 0x39, 0x47)
 
 
-def fixture(data, items=STONE):
+def fixture(data, items=STONE, *, notebook=False):
     if len(items) != 3 or len(set(items)) != 3 or not set(items) <= set(MASK_ITEMS):
         raise ValueError("Expected three distinct mask items in 0x32..0x49")
     check_slot(data, "لینک۴۵")
@@ -60,6 +60,10 @@ def fixture(data, items=STONE):
     record[0x22] = 1
     record[0x2C:0x34] = bytes([21, 44, 49, 46, 62, 62, 62, 62])
     record[0x70] = 0
+    if notebook:
+        # Save.saveInfo.inventory.questItems, QUEST_BOMBERS_NOTEBOOK (18).
+        flags = struct.unpack_from(">I", record, 0xBC)[0]
+        struct.pack_into(">I", record, 0xBC, flags | (1 << 18))
     # C-left, C-down, C-right. Keep the inventory slot and button in sync.
     for i, item in enumerate(items, 1):
         slot = MASK_ITEMS.index(item) + 0x18
@@ -86,8 +90,13 @@ if __name__ == "__main__":
     p.add_argument(
         "--flash", action="store_true", help="Export only Mupen64Plus FlashRAM"
     )
+    p.add_argument("--notebook", action="store_true")
     args = p.parse_args()
-    result = fixture((PROJECT / "private/cycle5.srm").read_bytes(), args.items)
+    result = fixture(
+        (PROJECT / "private/cycle5.srm").read_bytes(),
+        args.items,
+        notebook=args.notebook,
+    )
     if args.flash:
         result = result[SLOT_OFFSETS[0] :]
     with args.out.open("xb") as file:

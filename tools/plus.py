@@ -1,11 +1,22 @@
 """Small, independently selectable gameplay patches for the verified US Redux build."""
 
+import struct
 import subprocess
 
 from extract_messages import PROJECT
 from player_names import apply_words
 
-OPTIONS = ("equip", "transform", "read", "camera", "map", "wallet", "clock")
+OPTIONS = (
+    "equip",
+    "transform",
+    "read",
+    "camera",
+    "map",
+    "wallet",
+    "clock",
+    "cbuttons",
+    "wizrobe",
+)
 
 
 def install_plus(cart, code, payload, scratch, armips, options):
@@ -13,6 +24,48 @@ def install_plus(cart, code, payload, scratch, armips, options):
     if not selected <= set(OPTIONS):
         raise ValueError("Unknown Plus option")
     words = []
+    if "wizrobe" in selected:
+        # Only the transition cutscene uses platforms[0] unconditionally.
+        # BEQL executes the index reset only for that case. Compute world.pos
+        # directly for both copies instead of keeping it in s4 across calls.
+        index = cart.names.index("ovl_En_Wiz")
+        actor = cart.segment(index)
+        apply_words(
+            actor,
+            0x80A45360,
+            [
+                (0x80A45E74, 0x10410009, 0x50410009),
+                (0x80A45E78, 0x26F40024, 0xA6E00748),
+                (0x80A45EA0, 0x02802025, 0x26E40024),
+                (0x80A45ECC, 0x02802825, 0x26E50024),
+            ],
+        )
+        cart.replace(index, actor)
+    if "cbuttons" in selected:
+        subprocess.run(
+            [armips, PROJECT / "patch/cbuttons.asm"], cwd=scratch, check=True
+        )
+        original = (
+            0x14E0000B,
+            0x01202025,
+            0x15490003,
+            0x01201025,
+            0x10000002,
+            0x00001825,
+            0x00401825,
+            0x00037080,
+            0x010EC021,
+            0x03077821,
+            0x10000003,
+            0x91E6004C,
+            0x0107C821,
+            0x9326004C,
+        )
+        new = struct.unpack(">14I", (scratch / "cbuttons.bin").read_bytes())
+        words.extend(
+            (0x80110F78 + 4 * i, a, b)
+            for i, (a, b) in enumerate(zip(original, new, strict=True))
+        )
     if "equip" in selected:
         # Keep the original x10 vertex multipliers. Store the existing
         # EQUIP_STATE_MOVE_TO_C_BTN constant (3) in the two timer slots.
