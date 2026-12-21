@@ -26,7 +26,7 @@ def verify(image):
     data = image.read_bytes()
     cart.dma = dmadata.read_dmadata(memoryview(data), cfg.dmadata_start)
     cart.image = data
-    assert len(data) in (32 << 20, 64 << 20) and len(cart.dma) in (1547, 1548)
+    assert len(data) in (32 << 20, 48 << 20, 64 << 20) and len(cart.dma) in (1547, 1548)
     assert [e.vrom_start for e in cart.dma[-2:]] == [BANK, ATLAS]
     if len(cart.dma) == 1548:
         assert cart.dma[-3].vrom_start == STAFF
@@ -99,6 +99,14 @@ def verify(image):
                 expected,
             )
         print(table, n, len(bank))
+    if len(seen) < tiles:
+        from dynamic_fa import warp_art
+        from rtl import FONTS
+
+        tail = bytes(cart.segment(-1)[len(seen) * 128 :])
+        assert any(tail == warp_art(family) for family in FONTS)
+        assert max(seen) < len(seen)
+        tiles = len(seen)
     assert len(seen) == tiles
     print("verified all", tiles, "tiles through", max(seen))
 

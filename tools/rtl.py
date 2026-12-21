@@ -112,7 +112,19 @@ BREAKS = {"NEWLINE", "CARRIAGE_RETURN", "BOX_BREAK", "BOX_BREAK2", "BOX_BREAK_DE
 PASS = {*range(9), 0x0A, *range(0x10, 0x20), 0xBF, 0xC1, 0xC2, 0xC3, 0xD2, 0xE0}
 
 
+UNITS = {
+    "INPUT_BANK": "روپی",
+    "INPUT_DOGGY_RACETRACK_BET": "روپی",
+    "RUPEES_TOTAL": "روپی",
+    "RUPEES_SELECTED": "روپی",
+    "HELD_ITEM_PRICE": "روپی",
+    "HOURS_UNTIL_MOON_CRASH": "ساعت",
+}
+
+
 class Compiler:
+    localize_fields = False
+
     def __init__(self, family, decoder):
         self.family = family
         self.decoder = decoder
@@ -177,7 +189,13 @@ class Compiler:
             elif key in FIELDS:
                 width, count = FIELDS[key]
                 right -= width
-                self.add(right - 9, bytes(128))
+                anchor = right
+                if self.localize_fields and key in UNITS:
+                    tiles = list(strips(raster(UNITS[key], self.family)))
+                    anchor += 12 * len(tiles) + 3
+                    for j, tile in enumerate(tiles):
+                        self.add(anchor - 3 - 12 * (j + 1), tile)
+                self.add(anchor - 9, bytes(128))
                 self.output.extend(data)
                 self.slots += count
                 self.decoded += count

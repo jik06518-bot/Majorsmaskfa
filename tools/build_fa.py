@@ -20,6 +20,7 @@ from extract_messages import (
     load_rom,
     write_translation_source,
 )
+from dynamic_fa import install_fields, warp_art
 from native_ui import patch_names, patch_ui
 from player_names import install_digits, install_names
 from plus import OPTIONS, install_plus
@@ -260,6 +261,7 @@ def build(args, scratch):
         bool(credits),
     )
     compiler = Compiler(args.font, msgdis.MessageDecoderNES())
+    compiler.localize_fields = args.dynamic_fa
     bank = rewrite_messages(
         code,
         (scratch / "message_data_static").read_bytes(),
@@ -282,6 +284,10 @@ def build(args, scratch):
     install_names(cart, code, payload, args.font)
     extra = read_json(args.menus) if args.menus else None
     install_digits(cart, args.font, extra)
+    atlas = b"".join(compiler.tiles)
+    if args.dynamic_fa:
+        install_fields(code, CODE, ATLAS + len(atlas), scratch, args.armips.resolve())
+        atlas += warp_art(args.font)
     cart.replace(31, code)
     cart.replace(len(cart.dma) - 1, payload)
     print(
@@ -291,7 +297,13 @@ def build(args, scratch):
         patch_ui(cart, read_json(args.ui), args.font, extra)
     if args.names:
         patch_names(cart, read_json(args.names), args.font)
-    return cart.finish(bank, b"".join(compiler.tiles), staff)
+    image = cart.finish(bank, atlas, staff)
+    limit = 48 << 20
+    if args.compact and len(image) > limit:
+        if any(image[limit:]):
+            raise ValueError("Cannot trim nonempty ROM tail")
+        return image[:limit]
+    return image
 
 
 def main():
@@ -300,6 +312,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("inputs", nargs="+", type=Path)
     parser.add_argument("--plus", nargs="+", choices=OPTIONS, default=[])
+    parser.add_argument("--compact", action="store_true")
+    parser.add_argument("--dynamic-fa", action="store_true")
     parser.add_argument("--contrast", action="store_true")
     parser.add_argument("--spaced-alarm", action="store_true")
     parser.add_argument("--menus", type=Path)

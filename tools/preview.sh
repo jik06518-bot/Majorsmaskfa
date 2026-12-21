@@ -8,11 +8,17 @@ us=private/majora-us.z64
 redux=private/redux.z64
 fonts=(vazirmatn arad)
 extra=()
-if [[ ${1:-} == --n64-07 ]]; then
+flags=()
+if [[ ${1:-} == --n64-0[78] ]]; then
+    release=${1#--n64-}
     shift
-    [[ $# == 2 ]] || { echo "Usage: $0 --n64-07 output-name merged.json" >&2; exit 2; }
+    [[ $# == 2 ]] || { echo "Usage: $0 --n64-$release output-name merged.json" >&2; exit 2; }
     fonts=(arad)
     extra=(cbuttons wizrobe)
+    if [[ $release == 08 ]]; then
+        extra+=(smooth)
+        flags=(--compact --dynamic-fa)
+    fi
     "$py" tools/translation_batches.py check private/n64-us-redux-drive/translation-source.json "$2" --complete
 fi
 dir=private/"$1"
@@ -29,7 +35,7 @@ for font in "${fonts[@]}"; do
         "$@" \
         --ui translations/ui.json --names translations/names.json \
         --menus translations/menu-extra.json --plus equip transform read camera map wallet clock "${extra[@]}" \
-        --contrast --spaced-alarm --font "$font"
+        "${flags[@]}" --contrast --spaced-alarm --font "$font"
     "$py" tools/verify_build.py "$out.z64"
     "$py" tools/inspect_ui.py "$out.z64" "$out-ui.png"
     "$flips" --create --bps "$us" "$out.z64" "$out.bps"
@@ -42,6 +48,6 @@ for font in "${fonts[@]}"; do
     rm "$out-check.z64"
 done
 if [[ ${#fonts[@]} == 1 ]]; then
-    mv "$dir/MM-FA-Redux-arad.bps" "$dir/MM-FA-Redux-Plus-07-Arad.bps"
+    mv "$dir/MM-FA-Redux-arad.bps" "$dir/MM-FA-Redux-Plus-$release-Arad.bps"
 fi
 (cd "$dir" && sha256sum ./*.bps > SHA256SUMS)

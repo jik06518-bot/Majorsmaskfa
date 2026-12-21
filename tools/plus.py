@@ -8,6 +8,7 @@ from player_names import apply_words
 
 OPTIONS = (
     "equip",
+    "smooth",
     "transform",
     "read",
     "camera",
@@ -66,23 +67,40 @@ def install_plus(cart, code, payload, scratch, armips, options):
             (0x80110F78 + 4 * i, a, b)
             for i, (a, b) in enumerate(zip(original, new, strict=True))
         )
-    if "equip" in selected:
-        # Keep the original x10 vertex multipliers. Store the existing
-        # EQUIP_STATE_MOVE_TO_C_BTN constant (3) in the two timer slots.
-        # Both LO16 relocations still target the original variables.
+    if selected.intersection(("equip", "smooth")):
         pause = cart.segment(37)
-        apply_words(
-            pause,
-            0x808160A0,
-            [
-                (0x8081C4B4, 0x24040003, 0x24040003),
-                (0x8081C4E4, 0xA426B3C8, 0xA424B3C8),
-                (0x80820E48, 0x24180003, 0x24180003),
-                (0x80820E80, 0xA425B608, 0xA438B608),
-                (0x8081C548, 0x24190006, 0x24190004),
-                (0x8081C744, 0x24180006, 0x24180004),
-            ],
-        )
+        if "equip" in selected:
+            # Keep the original x10 vertex multipliers. Store the existing
+            # EQUIP_STATE_MOVE_TO_C_BTN constant (3) in the two timer slots.
+            # Both LO16 relocations still target the original variables.
+            apply_words(
+                pause,
+                0x808160A0,
+                [
+                    (0x8081C4B4, 0x24040003, 0x24040003),
+                    (0x8081C4E4, 0xA426B3C8, 0xA424B3C8),
+                    (0x80820E48, 0x24180003, 0x24180003),
+                    (0x80820E80, 0xA425B608, 0xA438B608),
+                    (0x8081C548, 0x24190006, 0x24190004),
+                    (0x8081C744, 0x24180006, 0x24180004),
+                ],
+            )
+        if "smooth" in selected:
+            # Pause only. Keep R / D-right priority, accept either Z or L
+            # on a fresh press, and keep the original D-left branch.
+            changes = [
+                (0x80821E18, 0x2401DFFF, 0),
+                (0x80821E1C, 0x00615027, 0x306A2020),
+                (0x80821E20, 0x1540000F, 0x1140000F),
+                (0x80821E98, 0x2841000A, 0x28410007),
+                (0x80821EF8, 0x2841000A, 0x28410007),
+                # Magic arrow hold, both paths. Leave motion divisors intact.
+                (0x8081C6CC, 0x240C0005, 0x240C0002),
+                (0x8081C964, 0x240B0005, 0x240B0002),
+            ]
+            for address in (0x8082AB58, 0x8082ABC8, 0x8082AC48, 0x8082ACC4):
+                changes.append((address, 0x2402000A, 0x24020006))
+            apply_words(pause, 0x808160A0, changes)
         cart.replace(37, pause)
     if "transform" in selected:
         player = cart.segment(38)
