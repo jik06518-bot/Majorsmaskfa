@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-ROM = ROOT / "private/preview-10/MM-FA-Redux-arad.z64"
+ROM = ROOT / "private/release-10/MM-FA-Redux-arad.z64"
 
 
 @unittest.skipUnless(
@@ -79,9 +79,14 @@ class TestCheats(unittest.TestCase):
                     with self.subTest(item=item, flags=flags, delta=delta):
                         self.flags(flags)
                         address = SAVE + 0xA0 + item
-                        self.write(address, b"\x04")
+                        stock = 1 if item == 12 else 4
+                        self.write(address, bytes([stock]))
                         call(self.cpu, 0x80115A14, item, delta)
-                        expected = 4 if flags & bit and delta == -1 else 4 + delta
+                        expected = (
+                            stock if flags & bit and delta == -1 else stock + delta
+                        )
+                        if item == 12:
+                            expected = max(0, min(expected, 1))
                         self.assertEqual(self.read(address, 1)[0], expected)
 
     def test_magic(self):
@@ -137,3 +142,84 @@ class TestCheats(unittest.TestCase):
         tick(0x4000)
         self.assertEqual(self.read(self.box, 1)[0], 0)
         self.assertEqual(self.read(0x300040, 2), bytes(2))
+
+    def test_field_alignment(self):
+        # Supply native decoded values and exercise the real 0x8015E684
+        # trampoline. Only the texture DMA is replaced with a no-op.
+        from check_cycle import call, reg
+
+        self.write(0x757900, bytes.fromhex("03e0000800000000"))
+        play = 0x300000
+        self.write(play + 0x169A0, struct.pack(">f", 0.75))
+        for bank in (0, 1):
+            self.write(play + 0x167F8, bytes([bank]))
+            base = 0x757E00 + 120 * bank
+            for token, value, tiles, slack in [
+                (0x16, b"\x84" * 4, 0, 94 - 40 - 3),
+                (0x16, b"\x84" * 8, 0, 94 - 80 - 3),
+                (0xCE, b"77", 2, 64 - 25 - 16 - 3),
+                (0xCE, b"1111", 2, 64 - 25 - 32 - 3),
+                (0xCD, b"0", 2, 56 - 25 - 8 - 3),
+                (0xE7, b"24", 3, 56 - 33 - 16 - 3),
+            ]:
+                self.write(0x15B198, bytes.fromhex("03e0000800000000"))
+                self.invoke("decodeDialogue")
+                text = b"\x80" * (tiles + 2) + value + b"\x00\x80\x11\x80"
+                self.write(play + 0x1682C, text)
+                self.write(play + 0x168F8, struct.pack(">H", len(text)))
+                self.write(base, bytes([100]) * 120)
+                slot = 0
+                anchor = tiles + 1
+                for index, char in enumerate(text):
+                    if char == 0x80:
+                        self.write(
+                            play + 0x162F4, bytes([token if index == anchor else 0])
+                        )
+                        self.write(0x7100DA, struct.pack(">H", index))
+                        self.cpu.reg_write(reg.UC_MIPS_REG_A2, slot * 128)
+                        call(self.cpu, 0x807578F0, 0x80300000, char)
+                    if char >= 32:
+                        slot += 1
+                self.invoke("reflow")
+                self.assertEqual(self.read(base, 1)[0], 100)
+                self.assertEqual(
+                    self.read(base + 1, tiles + 1), bytes([100 + slack]) * (tiles + 1)
+                )
+                self.assertEqual(
+                    self.read(base + slot - 2, 2), bytes([100 + slack, 100])
+                )
+
+    def test_pitch_and_restore(self):
+        from unicorn import UC_HOOK_CODE
+
+        # Intercept the draw call after the wrapper has set the row pitch.
+        self.write(0x15966C, bytes.fromhex("03e0000800000000"))
+        seen = []
+
+        def record(cpu, address, size, data):
+            seen.append(struct.unpack(">hh", self.read(0x316902, 4)))
+
+        self.cpu.hook_add(UC_HOOK_CODE, record, begin=0x8015966C, end=0x8015966C)
+        for box, choices, lines, height in [
+            (0, 0, 1, 12),
+            (6, 0, 3, 12),
+            (2, 0, 2, 12),
+            (8, 0, 3, 12),
+            (6, 2, 3, 12),
+            (6, 3, 3, 12),
+            (7, 0, 3, 12),
+            (0, 0, 3, 22),
+        ]:
+            self.write(0x316812, bytes([box]))
+            self.write(0x31692A, bytes([choices]))
+            self.write(0x3169E0, struct.pack(">h", lines))
+            original = struct.pack(">hh", 150, height)
+            self.write(0x316902, original)
+            self.invoke("drawDialogue")
+            expected = (
+                (150 - lines, 14)
+                if not choices and height == 12 and box != 7
+                else (150, height)
+            )
+            self.assertEqual(seen.pop(), expected)
+            self.assertEqual(self.read(0x316902, 4), original)

@@ -80,7 +80,11 @@ def install_names(cart, code, payload, family, hub=None):
             (0x8015DF7C, 0x87AD00DA, jal(0x807579A0)),
             (0x8015DF80, 0x00D15021, 0),
             (0x8015DF84, 0x915900DE, 0x87AD00DA),
-            (0x801D0600, 0x41300000, 0x41400000),
+            (
+                0x801D0600,
+                0x41300000,
+                0x41600000 if hub and "reflow" in hub else 0x41400000,
+            ),
         ],
     )
     overlay = cart.segment(35)

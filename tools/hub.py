@@ -58,6 +58,18 @@ def box_art(family):
     def texture(text, width):
         return encode(label(text, family, width, 16, 1), "i4")
 
+    def clock_digit(text):
+        mask = label(text, family, 16, 16, 1)
+        if text != ":":
+            left, _, right, _ = mask.getbbox()
+            if right - left > 7:
+                narrow = mask.crop((left, 0, right, 16)).resize(
+                    (7, 16), Image.Resampling.LANCZOS
+                )
+                mask = Image.new("L", (16, 16))
+                mask.paste(narrow, (4, 0))
+        return encode(mask, "i4")
+
     names = (
         "جان نامحدود",
         "شارژ جادو",
@@ -79,7 +91,7 @@ def box_art(family):
         "leftSide": texture("چپ", 48),
         "hidden": texture("پنهان", 48),
         "boxKeys": texture("تغییر A    صفحه Z    پاک‌کردن R    خروج B", 192),
-        "clockDigits": b"".join(texture(d, 16) for d in "۰۱۲۳۴۵۶۷۸۹:"),
+        "clockDigits": b"".join(clock_digit(d) for d in "۰۱۲۳۴۵۶۷۸۹:"),
     }
 
 
@@ -105,6 +117,10 @@ def compile_hub(cart, family, scratch, cheats=False):
             + ",".join(map(str, buf))
             + "};\n"
         )
+    if cheats:
+        from cheat_hooks import dialogue_header
+
+        header += dialogue_header(cart)
     (scratch / "art.h").write_text(header)
     zig = [sys.executable, "-m", "ziglang"]
     subprocess.run(
@@ -285,10 +301,10 @@ def install_hub(cart, code, payload, scratch, family, cheats=False):
     return s
 
 
-def fit_lines(messages):
+def fit_lines(messages, revision="09"):
     import json
 
-    fixes = json.loads((PROJECT / "translations/fit09.json").read_text())
+    fixes = json.loads((PROJECT / f"translations/fit{revision}.json").read_text())
     for mid, changes in fixes.items():
         texts = list(messages[mid])
         for old, new in changes:

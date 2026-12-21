@@ -267,6 +267,9 @@ def build(args, scratch):
 
         fit_lines(translations)
         compiler.wide_lines = True
+        if args.cheats:
+            fit_lines(translations, "10")
+            compiler.readable = True
     bank = rewrite_messages(
         code,
         (scratch / "message_data_static").read_bytes(),
@@ -304,7 +307,7 @@ def build(args, scratch):
         f"{len(translations)} messages, {len(compiler.tiles)} tiles, {len(bank)} bytes"
     )
     if args.ui:
-        patch_ui(cart, read_json(args.ui), args.font, extra)
+        patch_ui(cart, read_json(args.ui), args.font, extra, compact_return=args.cheats)
     if args.names:
         patch_names(cart, read_json(args.names), args.font)
     image = cart.finish(bank, atlas, staff)
@@ -334,8 +337,13 @@ def main():
     parser.add_argument("--font", choices=FONTS, default="vazirmatn")
     parser.add_argument("--armips", type=Path, default=REF / "armips-build/armips")
     args = parser.parse_args()
-    if args.cheats and (not args.hub or not args.spaced_alarm or args.font != "arad"):
-        parser.error("--cheats requires --hub --spaced-alarm --font arad")
+    if args.cheats and (
+        not args.hub
+        or not args.spaced_alarm
+        or not args.dynamic_fa
+        or args.font != "arad"
+    ):
+        parser.error("--cheats requires --hub --spaced-alarm --dynamic-fa --font arad")
     if args.menus and not args.ui:
         parser.error("--menus requires --ui")
     with TemporaryDirectory(dir=PROJECT / "private") as temp:

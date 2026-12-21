@@ -97,6 +97,7 @@ static void cursor(void) {
 }
 #ifdef CHEATS
 #include "cheats.inc"
+#include "dialogue.inc"
 #endif
 void updateMenu(u8* file, GameFn native) {
     if(!MAIN(file)) { prefs.tab=0; native(file); return; }

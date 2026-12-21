@@ -167,10 +167,12 @@ static void drawExtras(u8* p) {
     else {
         int t=((u32)TIME*1440)>>16;
         int h=t/60,m=t%60;
-        g=band(g,134,14,52,16,0x071327,178);
+        /* Between the tenth heart and B at native 320px width. */
+        static const u8 digitX[5]={123,132,138,144,153};
+        g=band(g,126,14,40,16,0x071327,178);
         int digits[5]={h/10,h%10,10,m/10,m%10};
         for(int i=0;i<5;i++)
-            g=ink(g,clockDigits[digits[i]],132+10*i,14,16,0xffedb5);
+            g=ink(g,clockDigits[digits[i]],digitX[i],14,16,0xffedb5);
     }
     GAS(p)=g;
 }

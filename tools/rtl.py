@@ -122,7 +122,64 @@ UNITS = {
 }
 
 
+@lru_cache(maxsize=8192)
+def dialogue(text):
+    """Vazirmatn for 12px N64 dialogue. Resample *before* cutting into tiles.
+
+    All fragments, including suffixes in another colour, share the same pen.
+    Fit unusually tall marks above/below it separately instead of moving a run.
+    """
+    font = face("vazirmatn", 30)
+    l, t, r, b = font.getbbox(text, anchor="ls", **RTL)
+    w = max(1, r - l, math.ceil(font.getlength(text, **RTL)))
+    top, bottom = max(26, -t), max(11, b)
+    src = Image.new("L", (w, top + bottom))
+    ImageDraw.Draw(src).text((-l, top), text, font=font, anchor="ls", fill=255, **RTL)
+    width = (w + 1) // 2
+    out = Image.new("L", (width, 16))
+    for start, end, y, h in [(0, top, 0, 11), (top, top + bottom, 11, 5)]:
+        out.paste(
+            src.crop((0, start, w, end)).resize((width, h), Image.Resampling.LANCZOS),
+            (0, y),
+        )
+    return out.point(lambda v: min(255, round(v * 1.34)) if v >= 14 else 0)
+
+
+# Width reserved for the largest value. The resident decoder reclaims slack
+# only after the actual player name or number has been expanded.
+FLOW = {
+    "NAME": (0x16, 94),
+    "RUPEES_TOTAL": (0xCE, 64),
+    "RUPEES_SELECTED": (0xCD, 56),
+    "HELD_ITEM_PRICE": (0xDE, 64),
+    "HOURS_UNTIL_MOON_CRASH": (0xE7, 56),
+    "STRAY_FAIRIES": (0x0C, 32),
+    "TOKENS": (0x0D, 32),
+    "CHEST_FLAGS": (0xCB, 32),
+    "POINTS_BOAT_ARCHERY": (0xDB, 32),
+    "HS_BOAT_ARCHERY": (0x0B, 32),
+    "HS_TOWN_SHOOTING_GALLERY": (0xF6, 36),
+}
+
+
+def field_plan(key):
+    if key not in UNITS:
+        return (0, 0)
+    im = dialogue(UNITS[key])
+    return ((im.width + 15) // 16, math.ceil(im.width * 0.75) + 3)
+
+
 class Compiler:
+    readable = False
+
+    def ink(self, text):
+        return dialogue(text) if self.readable else raster(text, self.family)
+
+    def field_width(self, key):
+        if self.readable and key in FLOW:
+            return FLOW[key][1]
+        return FIELDS.get(key, (0, 0))[0]
+
     localize_fields = False
     wide_lines = False
 
@@ -151,11 +208,11 @@ class Compiler:
                 cursor = 0
                 for match in BUTTON.finditer(text):
                     if match.start() > cursor:
-                        yield "ink", raster(text[cursor : match.start()], self.family)
+                        yield "ink", self.ink(text[cursor : match.start()])
                     yield "button", bytes([self.buttons[match.group()]])
                     cursor = match.end()
                 if cursor < len(text):
-                    yield "ink", raster(text[cursor:], self.family)
+                    yield "ink", self.ink(text[cursor:])
             else:
                 if data[0] not in PASS and name not in FIELDS:
                     raise ValueError(f"Unsupported dynamic field {name}")
@@ -164,7 +221,7 @@ class Compiler:
             raise ValueError("Extra fragment")
 
     def layout(self, line, right, left, choice, centered=False):
-        fixed = sum(FIELDS.get(key, (0, 0))[0] for key, _ in line)
+        fixed = sum(self.field_width(key) for key, _ in line)
         widths = [math.ceil(im.width * 0.75) for key, im in line if key == "ink"]
         room = right - left - fixed
         total = sum(widths)
@@ -176,7 +233,8 @@ class Compiler:
             room += shift
             if left == 52:
                 room += 4
-        if room < 0 or total * 0.74 > room:
+        minimum = 0.95 if self.readable else 0.74
+        if room < 0 or total * minimum > room:
             raise ValueError(f"Line too long by {total - room}px at normal size")
         if total > room:
             self.adjustments.append((total, room))
@@ -196,12 +254,14 @@ class Compiler:
                     self.add(right - 12 * (j + 1), tile)
                 right -= width
             elif key in FIELDS:
-                width, count = FIELDS[key]
+                width, count = self.field_width(key), FIELDS[key][1]
                 right -= width
                 anchor = right
                 if self.localize_fields and key in UNITS:
-                    tiles = list(strips(raster(UNITS[key], self.family)))
-                    anchor += 12 * len(tiles) + 3
+                    tiles = list(strips(self.ink(UNITS[key])))
+                    anchor += (
+                        field_plan(key)[1] if self.readable else 12 * len(tiles) + 3
+                    )
                     for j, tile in enumerate(tiles):
                         self.add(anchor - 3 - 12 * (j + 1), tile)
                 self.add(anchor - 9, bytes(128))
@@ -243,9 +303,7 @@ class Compiler:
                 text = next(remaining, None)
                 if text is None:
                     raise ValueError("Missing credit fragment")
-                self.layout(
-                    [("ink", raster(text, self.family))], 288, 32, False, centered=True
-                )
+                self.layout([("ink", self.ink(text))], 288, 32, False, centered=True)
             elif name in {
                 "SHIFT",
                 "QUICKTEXT_ENABLE",

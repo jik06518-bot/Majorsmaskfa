@@ -70,7 +70,7 @@ def heading(data, textures, key, text, family):
                 data[pos] = (grey & 0xF0) | (data[pos] & 15)
 
 
-def patch_ui(cart, labels, family, extra=None):
+def patch_ui(cart, labels, family, extra=None, compact_return=False):
     for directory, name in (
         ("misc", "title_static"),
         ("interface", "do_action_static"),
@@ -97,7 +97,16 @@ def patch_ui(cart, labels, family, extra=None):
                 full.paste(mask, (4, 0))
                 buf = button(data[offset : offset + 2 * width * height], full)
             else:
-                buf = encode(label(text, family, width, height, 1), fmt)
+                mask = label(text, family, width, height, 1)
+                if compact_return and name == "do_action_static" and key == "return":
+                    # B and Start use this same texture only 35px apart.
+                    l, _, r, _ = mask.getbbox()
+                    word = mask.crop((l, 0, r, height)).resize(
+                        (28, height), Image.Resampling.LANCZOS
+                    )
+                    mask = Image.new("L", (width, height))
+                    mask.paste(word, ((width - 28) // 2, 0))
+                buf = encode(mask, fmt)
             if offset + len(buf) > len(data):
                 raise ValueError(f"{key} exceeds {name}")
             data[offset : offset + len(buf)] = buf

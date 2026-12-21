@@ -50,6 +50,8 @@ for font in "${fonts[@]}"; do
     rm "$out-check.z64"
 done
 if [[ ${#fonts[@]} == 1 ]]; then
-    mv "$dir/MM-FA-Redux-arad.bps" "$dir/MM-FA-Redux-Plus-$release-Arad.bps"
+    face=Arad
+    if [[ $release == 10 ]]; then face=Vazirmatn; fi
+    mv "$dir/MM-FA-Redux-arad.bps" "$dir/MM-FA-Redux-Plus-$release-$face.bps"
 fi
 (cd "$dir" && sha256sum ./*.bps > SHA256SUMS)
