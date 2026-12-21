@@ -290,7 +290,7 @@ def build(args, scratch):
     if args.hub:
         from hub import install_hub
 
-        symbols = install_hub(cart, code, payload, scratch, args.font)
+        symbols = install_hub(cart, code, payload, scratch, args.font, args.cheats)
     install_names(cart, code, payload, args.font, symbols)
     extra = read_json(args.menus) if args.menus else None
     install_digits(cart, args.font, extra)
@@ -322,6 +322,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("inputs", nargs="+", type=Path)
     parser.add_argument("--plus", nargs="+", choices=OPTIONS, default=[])
+    parser.add_argument("--cheats", action="store_true")
     parser.add_argument("--hub", action="store_true")
     parser.add_argument("--compact", action="store_true")
     parser.add_argument("--dynamic-fa", action="store_true")
@@ -333,6 +334,8 @@ def main():
     parser.add_argument("--font", choices=FONTS, default="vazirmatn")
     parser.add_argument("--armips", type=Path, default=REF / "armips-build/armips")
     args = parser.parse_args()
+    if args.cheats and (not args.hub or not args.spaced_alarm or args.font != "arad"):
+        parser.error("--cheats requires --hub --spaced-alarm --font arad")
     if args.menus and not args.ui:
         parser.error("--menus requires --ui")
     with TemporaryDirectory(dir=PROJECT / "private") as temp:

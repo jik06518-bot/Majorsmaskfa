@@ -66,8 +66,14 @@ static Gfx* key(Gfx* g,int x,int y,int lit) {
     gDPLoadTextureBlock(g++,(y==173?caption:bevel),G_IM_FMT_IA,G_IM_SIZ_16b,96,16,0,2,2,0,0,0,0);
     return rect(g,x,y,96,16);
 }
+#ifdef CHEATS
+static void clearBox(void);
+#endif
 void drawMenu(u8* file, GameFn native) {
     if(!MAIN(file)){native(file); return;}
+#ifdef CHEATS
+    clearBox();
+#endif
     s16 glow=HALF(file,0x244F0);
     if(prefs.tab) HALF(file,0x244F0)=0;
     native(file);
@@ -89,6 +95,9 @@ void drawMenu(u8* file, GameFn native) {
 static void cursor(void) {
     ((void (*)(int))0x8019F0C8)(0x4839);
 }
+#ifdef CHEATS
+#include "cheats.inc"
+#endif
 void updateMenu(u8* file, GameFn native) {
     if(!MAIN(file)) { prefs.tab=0; native(file); return; }
     int x=HALF(file,0x24502), y=HALF(file,0x24504), press=PRESS(file);
@@ -156,6 +165,9 @@ int songInput(u8* play) {
    display lists from Play_PostWorldDraw after the original Message_Draw. */
 void songDraw(u8* play) {
     ((GameFn)0x80156758)(play);
+#ifdef CHEATS
+    drawExtras(play);
+#endif
     if (HALF(play,0x16932)!=0x15 || !*(u8**)play || !prefs.hour) return;
     int hour=prefs.hour%24;
     Gfx* g=begin(play);

@@ -54,11 +54,52 @@ def artwork(cart, family):
     return rows
 
 
-def compile_hub(cart, family, scratch):
+def box_art(family):
+    def texture(text, width):
+        return encode(label(text, family, width, 16, 1), "i4")
+
+    names = (
+        "جان نامحدود",
+        "شارژ جادو",
+        "حفظ روپی",
+        "حفظ تیر",
+        "بمب و بمبچو",
+        "چوب و گردو",
+        "ساعت ۲۴ ساعته",
+        "جای جهت‌نما",
+        "قطع هشدار جان",
+        "کاهش فلاش",
+        "انتخاب ساعت",
+    )
+    return {
+        "boxRows": b"".join(texture(text, 112) for text in names),
+        "cheatTitle": texture("چیت‌باکس", 96),
+        "toolsTitle": texture("ابزار بازی", 96),
+        "rightSide": texture("راست", 48),
+        "leftSide": texture("چپ", 48),
+        "hidden": texture("پنهان", 48),
+        "boxKeys": texture("تغییر A    صفحه Z    پاک‌کردن R    خروج B", 192),
+        "clockDigits": b"".join(texture(d, 16) for d in "۰۱۲۳۴۵۶۷۸۹:"),
+    }
+
+
+def compile_hub(cart, family, scratch, cheats=False):
     data = artwork(cart, family)
+    origin = 0x80744000 if cheats else ORIGIN
+    script = PATCH / "hub.ld"
+    if cheats:
+        data.update(box_art(family))
+        script = scratch / "cheats.ld"
+        script.write_text(
+            (PATCH / "hub.ld").read_text().replace("0x8074a000", hex(origin))
+        )
     header = ""
     for name, buf in data.items():
-        dim = "[24][384]" if name == "hours" else "[]"
+        dim = {
+            "hours": "[24][384]",
+            "boxRows": "[11][896]",
+            "clockDigits": "[11][128]",
+        }.get(name, "[]")
         header += (
             f"static const u8 {name}{dim} __attribute__((aligned(8)))={{"
             + ",".join(map(str, buf))
@@ -80,6 +121,7 @@ def compile_hub(cart, family, scratch):
             "-fno-stack-protector",
             "-fno-sanitize=all",
             "-Oz",
+            *(["-DCHEATS"] if cheats else []),
             "-D_LANGUAGE_C",
             "-DF3DEX_GBI_2",
             "-I",
@@ -101,7 +143,7 @@ def compile_hub(cart, family, scratch):
             "-m",
             "elf32btsmip",
             "-T",
-            PATCH / "hub.ld",
+            script,
             scratch / "hub.o",
             "-o",
             elf,
@@ -116,13 +158,16 @@ def compile_hub(cart, family, scratch):
         )
     }
     table = subprocess.check_output(["readelf", "-WS", elf], text=True)
-    addr, off, size = (int(x, 16) for x in re.search(r"\.hub\s+PROGBITS\s+(\w+)\s+(\w+)\s+(\w+)", table).groups())
+    addr, off, size = (
+        int(x, 16)
+        for x in re.search(r"\.hub\s+PROGBITS\s+(\w+)\s+(\w+)\s+(\w+)", table).groups()
+    )
     if (
-        addr != ORIGIN
-        or size > 0x6000
+        addr != origin
+        or size > 0x80750000 - origin
         or not all(addr <= v < addr + size for v in syms.values())
     ):
-        raise ValueError("Hub outside reserved memory")
+        raise ValueError(f"Hub outside reserved memory {addr:x} {size}")
     return elf.read_bytes()[off : off + size], syms
 
 
@@ -139,9 +184,17 @@ def menu_hook(file, s):
     )
 
 
-def install_hub(cart, code, payload, scratch, family):
-    blob, s = compile_hub(cart, family, scratch)
-    if any(payload[0x18000:0x1E000]) or any(payload[0x77C0:0x7800]):
+def install_cheats(code, payload, s):
+    from cheat_hooks import apply_hooks
+
+    apply_hooks(code, payload, s)
+
+
+def install_hub(cart, code, payload, scratch, family, cheats=False):
+    blob, s = compile_hub(cart, family, scratch, cheats)
+    low = 0x4000 if cheats else 0xA000
+    length = 0x10000 - low
+    if any(payload[0x18000 : 0x18000 + length]) or any(payload[0x77C0:0x7800]):
         raise ValueError("Hub ROM space in use")
     payload[0x18000 : 0x18000 + len(blob)] = blob
     # Load the new area before tail-calling the original Redux initializer.
@@ -150,11 +203,11 @@ def install_hub(cart, code, payload, scratch, family):
         0x27BDFFE8,
         0xAFBF0014,
         0x3C048074,
-        0x3484A000,
+        0x34840000 | low,
         0x3C050381,
         0x34A58000,
         jal(0x80080C90),
-        0x24066000,
+        0x34060000 | length if cheats else 0x24066000,
         0x8FBF0014,
         0x081D4000,
         0x27BD0018,
@@ -167,7 +220,7 @@ def install_hub(cart, code, payload, scratch, family):
         [
             (0x801748C8, 0x0C1D4000, jal(0x807577C0)),
             (0x80174C4C, 0x3C188075, 0x3C188074),
-            (0x80174C50, 0x37180000, 0x3718A000),
+            (0x80174C50, 0x37180000, 0x37180000 | low),
             (0x800FB308, 0x0C03EBDD, jal(s["lightning"])),
             (0x80168B14, 0x0C03F111, jal(s["fill"])),
             (0x80167F98, 0x0C0559D6, jal(s["songDraw"])),
@@ -227,6 +280,8 @@ def install_hub(cart, code, payload, scratch, family):
     mag[0x3654:0x365E] = bytes(range(10))
     apply_words(mag, 0x8096B310, [(0x8096B52C, 0x0C03D401, jal(s["title"]))])
     cart.replace(idx, mag)
+    if cheats:
+        install_cheats(code, payload, s)
     return s
 
 
