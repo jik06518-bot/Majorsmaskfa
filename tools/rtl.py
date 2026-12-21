@@ -23,6 +23,7 @@ def face(family, size):
     return ImageFont.truetype(FONTS[family], size, layout_engine=ImageFont.Layout.RAQM)
 
 
+@lru_cache(maxsize=4096)
 def raster(text, family, size=16):
     # Use a common baseline, including across colour transitions.
     font = face(family, size)

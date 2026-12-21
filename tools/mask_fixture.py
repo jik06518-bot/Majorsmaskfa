@@ -15,7 +15,39 @@ def write_record(out, pos, record):
     out[pos : pos + len(record)] = swap32(record)
 
 
-def fixture(data):
+# Inventory order in z64item.h (slot 0x18 through 0x2F), not item order.
+MASK_ITEMS = (
+    0x3E,
+    0x38,
+    0x47,
+    0x45,
+    0x40,
+    0x32,
+    0x3A,
+    0x46,
+    0x39,
+    0x42,
+    0x48,
+    0x33,
+    0x3C,
+    0x3D,
+    0x37,
+    0x3F,
+    0x36,
+    0x34,
+    0x43,
+    0x41,
+    0x3B,
+    0x44,
+    0x49,
+    0x35,
+)
+STONE = (0x45, 0x39, 0x47)
+
+
+def fixture(data, items=STONE):
+    if len(items) != 3 or len(set(items)) != 3 or not set(items) <= set(MASK_ITEMS):
+        raise ValueError("Expected three distinct mask items in 0x32..0x49")
     check_slot(data, "لینک۴۵")
     out = bytearray(data)
     flash = SLOT_OFFSETS[0]
@@ -28,8 +60,9 @@ def fixture(data):
     record[0x22] = 1
     record[0x2C:0x34] = bytes([21, 44, 49, 46, 62, 62, 62, 62])
     record[0x70] = 0
-    # C-left Stone, C-down Bunny, C-right Blast. No cheat engine.
-    for i, (slot, item) in enumerate([(0x1B, 0x45), (0x20, 0x39), (0x1A, 0x47)], 1):
+    # C-left, C-down, C-right. Keep the inventory slot and button in sync.
+    for i, item in enumerate(items, 1):
+        slot = MASK_ITEMS.index(item) + 0x18
         record[0x70 + slot] = item
         record[0x4C + i] = item
         record[0x5C + i] = slot
@@ -49,7 +82,13 @@ def fixture(data):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("out", type=Path)
+    p.add_argument("--items", type=lambda value: int(value, 0), nargs=3, default=STONE)
+    p.add_argument(
+        "--flash", action="store_true", help="Export only Mupen64Plus FlashRAM"
+    )
     args = p.parse_args()
-    result = fixture((PROJECT / "private/cycle5.srm").read_bytes())
+    result = fixture((PROJECT / "private/cycle5.srm").read_bytes(), args.items)
+    if args.flash:
+        result = result[SLOT_OFFSETS[0] :]
     with args.out.open("xb") as file:
         file.write(result)

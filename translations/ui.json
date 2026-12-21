@@ -45,7 +45,7 @@
   "do_action_static": {
     "attack": "حمله", "check": "بررسی", "enter": "ورود", "return": "برگشت",
     "open": "باز کن", "jump": "بپر", "decide": "تأیید", "dive": "شیرجه",
-    "faster": "تندتر", "throw": "پرت کن", "navi": "تتل", "climb": "بالا برو",
+    "faster": "تندتر", "throw": "پرت کن", "navi": "روشنا", "climb": "بالا برو",
     "drop": "رها کن", "down": "پایین", "quit": "خروج", "speak": "صحبت",
     "next": "ادامه", "grab": "بگیر", "stop": "ایست", "put_away": "جمع کن",
     "reel": "بکش", "info": "راهنما", "warp": "انتقال", "snap": "عکس",

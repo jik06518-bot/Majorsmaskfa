@@ -2,6 +2,8 @@
 
 این بسته مخصوص نسخهٔ کامپیوتر Majora’s Mask است. فایل بازی و برنامهٔ اجرا را جداگانه تهیه کنید. پچ BPS نسخهٔ Redux برای شبیه‌ساز N64 ساخته شده و مسیر نصب آن جداست.
 
+نسخهٔ ۰۶ نام‌های نقاب‌ها و وسایل را با متن ارسالی هماهنگ می‌کند. پچ دیالوگ‌ها مخصوص N64 است.
+
 ## نصب فقط منوها
 
 ۱. [انتشار رسمی 2Ship 5.0.1](https://github.com/2ship2harkinian/2ship2harkinian/releases/tag/5.0.1) را بگیرید. برنامه را اجرا کنید و فایل اصلی و سالم آمریکای بازی را معرفی کنید. اجازه دهید آرشیو mm.o2r ساخته شود. زبان بازی را روی انگلیسی بگذارید و برنامه را ببندید.
@@ -37,11 +39,11 @@ python3 tools/ship_profile.py merged.json --base settings.json --fps 60
 برای ساخت مجدد از محیط پروژه با سورس ZeldaRET و قلم‌ها، مسیر آرشیو تولیدشدهٔ خود را برای بررسی اندازه‌ها وارد کنید. پوشهٔ خروجی باید تازه باشد.
 
 ```bash
-mkdir -p private/pc05/{30,60}
+mkdir -p private/pc06/{30,60}
 for fps in 30 60; do
-  .venv/bin/python tools/ship_profile.py private/pc05/$fps/2ship2harkinian.json --fps "$fps"
+  .venv/bin/python tools/ship_profile.py private/pc06/$fps/2ship2harkinian.json --fps "$fps"
 done
-.venv/bin/python tools/ship_hd.py private/pc05/Vazir.o2r --font vazirmatn --reference private/mm.o2r
-.venv/bin/python tools/ship_hd.py private/pc05/Arad.o2r --font arad --reference private/mm.o2r
-.venv/bin/python tools/pack_ship.py private/pc05 private/MM-2Ship-HD-05.zip
+.venv/bin/python tools/ship_hd.py private/pc06/Vazir.o2r --font vazirmatn --reference private/mm.o2r
+.venv/bin/python tools/ship_hd.py private/pc06/Arad.o2r --font arad --reference private/mm.o2r
+.venv/bin/python tools/pack_ship.py private/pc06 private/MM-2Ship-HD-06.zip
 ```

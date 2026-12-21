@@ -5,7 +5,7 @@ import subprocess
 from extract_messages import PROJECT
 from player_names import apply_words
 
-OPTIONS = ("equip", "transform", "read", "camera", "map", "wallet")
+OPTIONS = ("equip", "transform", "read", "camera", "map", "wallet", "clock")
 
 
 def install_plus(cart, code, payload, scratch, armips, options):
@@ -68,6 +68,10 @@ def install_plus(cart, code, payload, scratch, armips, options):
             words.extend(
                 [(pos, 0x241900AA, 0x241900DC), (pos + 4, 0x2B0100AA, 0x2B0100DC)]
             )
+    if "clock" in selected:
+        # Interface_DrawClock has 24 textures. Stop at hour 23 even at tick
+        # 0xFFFF, where the two trailing time sentinels used to yield index 25.
+        words.append((0x8011A694, 0x29010019, 0x29010017))
     if "wallet" in selected:
         subprocess.run([armips, PROJECT / "patch/plus.asm"], cwd=scratch, check=True)
         helper = (scratch / "wallet.bin").read_bytes()
