@@ -124,6 +124,7 @@ UNITS = {
 
 class Compiler:
     localize_fields = False
+    wide_lines = False
 
     def __init__(self, family, decoder):
         self.family = family
@@ -167,6 +168,14 @@ class Compiler:
         widths = [math.ceil(im.width * 0.75) for key, im in line if key == "ink"]
         room = right - left - fixed
         total = sum(widths)
+        # Borrow only unused outer padding. Keep the choice cursor and
+        # item column fixed, and leave a margin inside the 32..288 box.
+        if self.wide_lines and right == 258 and not choice and total > room:
+            shift = min(12, total - room)
+            right += shift
+            room += shift
+            if left == 52:
+                room += 4
         if room < 0 or total * 0.74 > room:
             raise ValueError(f"Line too long by {total - room}px at normal size")
         if total > room:
